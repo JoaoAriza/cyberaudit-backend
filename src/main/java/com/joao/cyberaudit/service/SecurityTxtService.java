@@ -25,6 +25,15 @@ public class SecurityTxtService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
+    /**
+     * Procura o arquivo nos dois locais padrão.
+     *
+     * Devolve {@code null} quando não dá para dizer: o arquivo não foi achado e pelo
+     * menos um dos dois endereços não respondeu (timeout, conexão derrubada). Quem
+     * chama trata {@code null} como "não verificado". Antes a falha saía igual a um
+     * 404, e o laudo dizia "security.txt ausente" e descontava 1 ponto de um arquivo
+     * que só demorou a chegar (BUG-23 do cyberaudit-qa).
+     */
     public SecurityTxtResult check(String baseUrl) {
         String base = extractBase(baseUrl);
         if (base == null) return new SecurityTxtResult(false, null, "URL inválida");
@@ -32,12 +41,17 @@ public class SecurityTxtService {
         String primary   = base + "/.well-known/security.txt";
         String secondary = base + "/security.txt";
 
-        SecurityTxtResult result = probe(primary);
-        if (result.found()) return result;
+        SecurityTxtResult noPrimario = probe(primary);
+        if (noPrimario != null && noPrimario.found()) return noPrimario;
 
-        return probe(secondary);
+        SecurityTxtResult noSecundario = probe(secondary);
+        if (noSecundario != null && noSecundario.found()) return noSecundario;
+
+        // "Ausente" só com as duas respostas na mão.
+        return noPrimario == null ? null : noSecundario;
     }
 
+    /** {@code null} = o endereço não respondeu, e não "o arquivo não existe". */
     private SecurityTxtResult probe(String url) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
@@ -62,7 +76,7 @@ public class SecurityTxtService {
             return new SecurityTxtResult(true, contact, null);
 
         } catch (Exception e) {
-            return new SecurityTxtResult(false, null, null);
+            return null;
         }
     }
 

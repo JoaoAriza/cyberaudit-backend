@@ -57,23 +57,45 @@ public class RobotsTxtService {
      * Sem o `present`, "o site não tem robots.txt" e "o robots.txt não expõe
      * nada" produziam exatamente a mesma resposta — uma lista vazia — e a UI
      * dava OK nos dois casos, afirmando ter analisado um arquivo inexistente.
+     *
+     * {@code completo} é false quando alguma sonda dos caminhos declarados ficou sem
+     * resposta: o que está em {@code sensitivePaths} foi confirmado, mas pode faltar
+     * caminho. É o mesmo papel do {@code completa} na correlação de CVE.
      */
-    public record RobotsTxtResult(boolean present, List<String> sensitivePaths) {
+    public record RobotsTxtResult(boolean present, List<String> sensitivePaths, boolean completo) {
         public static RobotsTxtResult ausente() {
-            return new RobotsTxtResult(false, List.of());
+            return new RobotsTxtResult(false, List.of(), true);
         }
     }
 
     /** Resposta de uma sondagem: o que basta para decidir se o caminho existe. */
     record Sonda(int status, int tamanho) {}
 
+    /** O pedido do robots.txt não teve resposta: não dá para dizer se ele existe. */
+    private static class SemRespostaException extends Exception {
+        SemRespostaException(Throwable causa) { super(causa); }
+    }
+
+    /**
+     * Lê o robots.txt e confirma quais caminhos sensíveis declarados existem.
+     *
+     * Devolve {@code null} quando não há veredito: o robots.txt não respondeu, ou ele
+     * veio, nenhum caminho foi confirmado e alguma sonda ficou sem resposta. Quem chama
+     * trata {@code null} como "não verificado". Antes as duas falhas saíam como
+     * resposta: "sem robots.txt" e "sem exposições" (BUG-23 do cyberaudit-qa).
+     */
     public RobotsTxtResult check(String baseUrl) {
         String origem = origemDe(baseUrl);
-        String body = fetchRobots(origem + "/robots.txt");
+        String body;
+        try {
+            body = fetchRobots(origem + "/robots.txt");
+        } catch (SemRespostaException e) {
+            return null;
+        }
         if (body == null) return RobotsTxtResult.ausente();
 
-        List<String> candidatos = extractSensitivePaths(body);
-        return new RobotsTxtResult(true, confirmar(origem, candidatos));
+        RobotsTxtResult resultado = confirmar(origem, extractSensitivePaths(body));
+        return resultado.sensitivePaths().isEmpty() && !resultado.completo() ? null : resultado;
     }
 
     /**
@@ -87,19 +109,22 @@ public class RobotsTxtService {
      * A sonda de controle existe por causa do servidor catch-all, que responde
      * 200 com a home para qualquer caminho: sem ela, TODO candidato "existiria".
      */
-    private List<String> confirmar(String origem, List<String> candidatos) {
-        if (candidatos.isEmpty()) return List.of();
+    private RobotsTxtResult confirmar(String origem, List<String> candidatos) {
+        if (candidatos.isEmpty()) return new RobotsTxtResult(true, List.of(), true);
 
         Sonda controle = sondar(origem + "/cyberaudit-nao-existe-"
                 + Long.toHexString(System.nanoTime()));
 
+        boolean completo = controle != null;
         List<String> confirmados = new ArrayList<>();
         for (String candidato : candidatos) {
             String caminho = caminhoParaSondar(candidato);
             if (caminho == null) continue;
-            if (pareceExistir(controle, sondar(origem + caminho))) confirmados.add(candidato);
+            Sonda alvo = sondar(origem + caminho);
+            if (alvo == null) completo = false;
+            if (pareceExistir(controle, alvo)) confirmados.add(candidato);
         }
-        return confirmados;
+        return new RobotsTxtResult(true, confirmados, completo);
     }
 
     /**
@@ -201,6 +226,7 @@ public class RobotsTxtService {
         return !Character.isLetterOrDigit(seguinte);
     }
 
+    /** {@code null} = o caminho não respondeu, e não "o caminho não existe". */
     private Sonda sondar(String url) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
@@ -226,7 +252,8 @@ public class RobotsTxtService {
         }
     }
 
-    private String fetchRobots(String url) {
+    /** Corpo do robots.txt, ou {@code null} quando o servidor respondeu que ele não existe. */
+    private String fetchRobots(String url) throws SemRespostaException {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -241,7 +268,7 @@ public class RobotsTxtService {
 
             return looksLikeRobotsTxt(body, contentType) ? body : null;
         } catch (Exception e) {
-            return null;
+            throw new SemRespostaException(e);
         }
     }
 

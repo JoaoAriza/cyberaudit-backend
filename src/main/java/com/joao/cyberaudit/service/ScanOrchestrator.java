@@ -362,8 +362,8 @@ public class ScanOrchestrator {
             fingerprintPool.shutdownNow();
 
             // ── Status dos módulos passivos ───────────────────────────────────
-            moduleStatus.put(ScanCheck.ROBOTS.name(),            moduleState(robotsFuture));
-            moduleStatus.put(ScanCheck.SECURITY_TXT.name(),      moduleState(secTxtFuture));
+            moduleStatus.put(ScanCheck.ROBOTS.name(),            moduleStateVerificado(robotsFuture, ROBOTS_RESPONDEU));
+            moduleStatus.put(ScanCheck.SECURITY_TXT.name(),      moduleStateVerificado(secTxtFuture, SECURITY_TXT_RESPONDEU));
             moduleStatus.put(ScanCheck.DNS_EMAIL.name(),         moduleState(dnsFuture));
             moduleStatus.put(ScanCheck.HTTP_METHODS.name(),      moduleState(methodsFuture));
             moduleStatus.put(ScanCheck.DIRECTORY_LISTING.name(), moduleState(dirListFuture));
@@ -707,6 +707,14 @@ public class ScanOrchestrator {
     static final java.util.function.Predicate<CVECorrelationService.Correlacao> CVE_RESPONDEU =
             c -> c != null && c.completa();
 
+    /** robots.txt respondeu: null é "sem veredito"; {@code completo} false, algum caminho ficou sem resposta. */
+    static final java.util.function.Predicate<RobotsTxtService.RobotsTxtResult> ROBOTS_RESPONDEU =
+            r -> r != null && r.completo();
+
+    /** security.txt respondeu: null é "não foi achado, e algum dos dois endereços não respondeu". */
+    static final java.util.function.Predicate<SecurityTxtService.SecurityTxtResult> SECURITY_TXT_RESPONDEU =
+            Objects::nonNull;
+
     /**
      * Estado de um módulo: completou dentro do orçamento da fase (sucesso ou fallback
      * via exceptionally) = "OK"; não completou a tempo = "TIMEOUT" (não verificado —
@@ -717,12 +725,14 @@ public class ScanOrchestrator {
     }
 
     /**
-     * Estado de um módulo que depende de serviço externo (NVD, logs de CT): terminar a
-     * tempo não basta, a resposta precisa ter vindo. Quando o serviço não respondeu, o
-     * módulo sai "ERROR" e entra no aviso de resultado parcial.
+     * Estado de um módulo cuja resposta pode não vir: serviço externo (NVD, logs de CT)
+     * ou arquivo do alvo (robots.txt, security.txt). Terminar a tempo não basta, a
+     * resposta precisa ter vindo. Sem ela, o módulo sai "ERROR" e entra no aviso de
+     * resultado parcial.
      *
      * Antes saía "OK" com lista vazia, e "sem CVE" era igual a "o NVD não respondeu"
-     * (BUG-16 do cyberaudit-qa). O future já trocou exceção por null (exceptionally),
+     * (BUG-16 do cyberaudit-qa). Com os arquivos do alvo, "ausente" era igual a
+     * "demorou demais" (BUG-23). O future já trocou exceção por null (exceptionally),
      * então o getNow não lança.
      */
     static <T> String moduleStateVerificado(CompletableFuture<T> f,
