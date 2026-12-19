@@ -223,6 +223,8 @@ public class ScanChangeDetector {
     // ── WAF ───────────────────────────────────────────────────────────────────
 
     private void detectWaf(ScanResult cur, ScanResult prev, List<ScanChange> out) {
+        if (!verificadoNosDois(ScanCheck.WAF, cur, prev)) return;
+
         boolean curWaf  = cur.getWafDetectionResult()  != null && cur.getWafDetectionResult().isDetected();
         boolean prevWaf = prev.getWafDetectionResult() != null && prev.getWafDetectionResult().isDetected();
 
@@ -298,6 +300,8 @@ public class ScanChangeDetector {
     // ── HTTP Methods ──────────────────────────────────────────────────────────
 
     private void detectHttpMethods(ScanResult cur, ScanResult prev, List<ScanChange> out) {
+        if (!verificadoNosDois(ScanCheck.HTTP_METHODS, cur, prev)) return;
+
         Set<String> curMethods  = methodSet(cur.getDangerousHttpMethods());
         Set<String> prevMethods = methodSet(prev.getDangerousHttpMethods());
 
@@ -331,6 +335,8 @@ public class ScanChangeDetector {
     // ── Ports ─────────────────────────────────────────────────────────────────
 
     private void detectPorts(ScanResult cur, ScanResult prev, List<ScanChange> out) {
+        if (!verificadoNosDois(ScanCheck.PORT_SCAN, cur, prev)) return;
+
         Set<Integer> curPorts  = portSet(cur.getOpenPorts());
         Set<Integer> prevPorts = portSet(prev.getOpenPorts());
 
@@ -362,6 +368,8 @@ public class ScanChangeDetector {
     // ── Sensitive Files ───────────────────────────────────────────────────────
 
     private void detectSensitiveFiles(ScanResult cur, ScanResult prev, List<ScanChange> out) {
+        if (!verificadoNosDois(ScanCheck.SENSITIVE_FILES, cur, prev)) return;
+
         Set<String> curFiles  = fileSet(cur.getSensitiveFiles());
         Set<String> prevFiles = fileSet(prev.getSensitiveFiles());
 
@@ -421,6 +429,17 @@ public class ScanChangeDetector {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /**
+     * O módulo teve veredito nos dois scans?
+     *
+     * Só assim a diferença entre as listas é uma mudança no site. Com um dos lados sem
+     * resposta, o PUT que a sonda não conseguiu testar saía como "melhorou: não é mais
+     * aceito" (BUG-25 do cyberaudit-qa), e no scan seguinte voltava como piora.
+     */
+    private static boolean verificadoNosDois(ScanCheck check, ScanResult cur, ScanResult prev) {
+        return !cur.semVeredito(check) && !prev.semVeredito(check);
+    }
 
     private void checkTechField(String label, String curVal, String prevVal, List<ScanChange> out) {
         if (Objects.equals(curVal, prevVal)) return;

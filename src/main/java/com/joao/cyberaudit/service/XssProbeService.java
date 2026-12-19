@@ -29,8 +29,11 @@ public class XssProbeService {
      * 2. Verifica se o marker aparece no body (confirma reflexão)
      * 3. Verifica se os chars HTML aparecem RAW (não escapados)
      * 4. Se escapados como &lt;, &quot; etc → NÃO é XSS
+     *
+     * Devolve {@code null} quando o alvo não respondeu: não dá para dizer se reflete.
+     * Antes saía {@code false}, igual a "não reflete" (BUG-25 do cyberaudit-qa).
      */
-    public boolean reflectedMarkerAppears(String urlWithParams) {
+    public Boolean reflectedMarkerAppears(String urlWithParams) {
         try {
             if (urlWithParams == null || !urlWithParams.contains("?")) return false;
 
@@ -88,7 +91,7 @@ public class XssProbeService {
             return hasRawChars && !properlyEscaped;
 
         } catch (Exception e) {
-            return false;
+            return Sondagem.faltouResposta(e) ? null : false;
         }
     }
 

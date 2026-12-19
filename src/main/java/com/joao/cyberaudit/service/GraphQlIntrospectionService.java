@@ -128,25 +128,27 @@ public class GraphQlIntrospectionService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
+    /**
+     * Procura um endpoint GraphQL com introspection ou interface aberta.
+     *
+     * {@code null} = não verificado: nada foi achado e algum pedido ficou sem resposta.
+     * Ver {@link Sondagem}.
+     */
     public List<GraphQlIntrospectionFinding> scan(String baseUrl) {
-        List<GraphQlIntrospectionFinding> findings = new ArrayList<>();
         String base = extractBase(baseUrl);
-        if (base == null) return findings;
+        if (base == null) return List.of();
 
+        Sondagem<GraphQlIntrospectionFinding> sondagem = new Sondagem<>();
         for (String path : GRAPHQL_PATHS) {
-            GraphQlIntrospectionFinding finding = probe(base, path);
-            if (finding != null) {
-                findings.add(finding);
-                // Encontrou GraphQL — nao precisa testar outros paths
-                // (o endpoint real ja foi confirmado, evita duplicatas)
-                break;
-            }
+            sondagem.registra(probe(base, path, sondagem));
+            // Encontrou GraphQL — nao precisa testar outros paths
+            // (o endpoint real ja foi confirmado, evita duplicatas)
+            if (sondagem.achou()) break;
         }
-
-        return findings;
+        return sondagem.veredito();
     }
 
-    private GraphQlIntrospectionFinding probe(String base, String path) {
+    private GraphQlIntrospectionFinding probe(String base, String path, Sondagem<?> sondagem) {
         String url = base + path;
 
         // Passo 1: verificar se e um endpoint GraphQL e se aceita introspection
@@ -181,7 +183,9 @@ public class GraphQlIntrospectionService {
                 introspectionEvidence = body.substring(idx, Math.min(idx + 80, body.length()))
                         .replaceAll("[\\r\\n\\t]+", " ").trim() + "...";
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            sondagem.falhou(e);
+        }
 
         // Passo 2: verificar se ha interface interativa (GraphiQL / Playground)
         // via GET para o mesmo endpoint — essas UIs servem HTML quando chamadas sem JSON
@@ -211,7 +215,9 @@ public class GraphQlIntrospectionService {
                     playgroundEvidence = catalog.evidence("GRAPHQL_UI_MARKER", marker);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            sondagem.falhou(e);
+        }
 
         // Nao reportar se nada foi encontrado
         if (!introspectionEnabled && !playgroundExposed) return null;

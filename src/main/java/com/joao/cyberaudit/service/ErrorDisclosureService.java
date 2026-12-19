@@ -26,8 +26,9 @@ public class ErrorDisclosureService {
         return url != null && url.contains("?") && url.indexOf('?') < url.length() - 1;
     }
 
-    // ATIVO (opt-in): faz 1 request extra e busca padrões de erro de banco/SQL na resposta
-    public boolean detectsDbErrorLeakage(String urlWithParams) {
+    // ATIVO (opt-in): faz 1 request extra e busca padrões de erro de banco/SQL na resposta.
+    // null = o alvo não respondeu; antes saía false, igual a "não vaza" (BUG-25 do cyberaudit-qa).
+    public Boolean detectsDbErrorLeakage(String urlWithParams) {
         try {
             if (!hasQueryParams(urlWithParams)) return false;
 
@@ -49,7 +50,7 @@ public class ErrorDisclosureService {
             return containsDbErrorPatterns(body);
 
         } catch (Exception e) {
-            return false;
+            return Sondagem.faltouResposta(e) ? null : false;
         }
     }
 

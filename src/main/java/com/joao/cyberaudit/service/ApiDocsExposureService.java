@@ -8,7 +8,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -66,20 +65,24 @@ public class ApiDocsExposureService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
+    /**
+     * Procura documentação de API nos caminhos conhecidos.
+     *
+     * {@code null} = não verificado: nada foi achado e algum pedido ficou sem resposta.
+     * Ver {@link Sondagem}.
+     */
     public List<ApiDocsExposureFinding> scan(String baseUrl) {
-        List<ApiDocsExposureFinding> findings = new ArrayList<>();
         String base = extractBase(baseUrl);
-        if (base == null) return findings;
+        if (base == null) return List.of();
 
+        Sondagem<ApiDocsExposureFinding> sondagem = new Sondagem<>();
         for (DocTarget target : TARGETS) {
-            ApiDocsExposureFinding finding = probe(base, target);
-            if (finding != null) findings.add(finding);
+            sondagem.registra(probe(base, target, sondagem));
         }
-
-        return findings;
+        return sondagem.veredito();
     }
 
-    private ApiDocsExposureFinding probe(String base, DocTarget target) {
+    private ApiDocsExposureFinding probe(String base, DocTarget target, Sondagem<?> sondagem) {
         try {
             String url = base + target.path();
 
@@ -111,6 +114,7 @@ public class ApiDocsExposureService {
                     .build();
 
         } catch (Exception e) {
+            sondagem.falhou(e);
             return null;
         }
     }

@@ -8,7 +8,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -83,22 +82,22 @@ public class DirectoryListingService {
     /**
      * Verifica cada diretório da lista.
      * Retorna apenas os que têm listing confirmado por assinatura no HTML.
+     *
+     * {@code null} = não verificado: nada foi achado e algum pedido ficou sem resposta.
+     * Ver {@link Sondagem}.
      */
     public List<DirectoryListingFinding> scan(String baseUrl) {
-        List<DirectoryListingFinding> findings = new ArrayList<>();
-
         String base = extractBase(baseUrl);
-        if (base == null) return findings;
+        if (base == null) return List.of();
 
+        Sondagem<DirectoryListingFinding> sondagem = new Sondagem<>();
         for (DirTarget target : TARGETS) {
-            DirectoryListingFinding finding = probe(base, target);
-            if (finding != null) findings.add(finding);
+            sondagem.registra(probe(base, target, sondagem));
         }
-
-        return findings;
+        return sondagem.veredito();
     }
 
-    private DirectoryListingFinding probe(String base, DirTarget target) {
+    private DirectoryListingFinding probe(String base, DirTarget target, Sondagem<?> sondagem) {
         try {
             String url = base + target.path;
 
@@ -127,6 +126,7 @@ public class DirectoryListingService {
             );
 
         } catch (Exception e) {
+            sondagem.falhou(e);
             return null;
         }
     }

@@ -313,11 +313,11 @@ public class ScanOrchestrator {
             var methodsFuture = CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.HTTP_METHODS,
                                     () -> httpMethodService.scan(target)), passivePool)
-                    .exceptionally(e -> List.of());
+                    .exceptionally(e -> null);
             var dirListFuture = CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.DIRECTORY_LISTING,
                                     () -> directoryListingService.scan(target)), passivePool)
-                    .exceptionally(e -> List.of());
+                    .exceptionally(e -> null);
 
             var takeoverFuture = CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.SUBDOMAIN_TAKEOVER,
@@ -325,18 +325,18 @@ public class ScanOrchestrator {
                     .exceptionally(e -> List.of());
             var sourceMapFuture = CompletableFuture.supplyAsync(
                     progresso.acompanha(ScanCheck.SOURCE_MAPS,
-                            () -> sourceMapService.scan(target)), passivePool).exceptionally(e -> List.of());
+                            () -> sourceMapService.scan(target)), passivePool).exceptionally(e -> null);
             var hostHeaderFuture = CompletableFuture.supplyAsync(
                     progresso.acompanha(ScanCheck.HOST_HEADER,
-                            () -> hostHeaderService.scan(target)), passivePool).exceptionally(e -> List.of());
+                            () -> hostHeaderService.scan(target)), passivePool).exceptionally(e -> null);
             var apiDocsFuture  = CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.API_DOCS,
                                     () -> apiDocsExposureService.scan(target)), passivePool)
-                    .exceptionally(e -> List.of());
+                    .exceptionally(e -> null);
             var graphQlFuture  = CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.GRAPHQL,
                                     () -> graphQlIntrospectionService.scan(target)), passivePool)
-                    .exceptionally(e -> List.of());
+                    .exceptionally(e -> null);
             var relatedHostsFuture = CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.RELATED_HOSTS,
                                     () -> relatedHostsHeaderService.analyze(host)), passivePool)
@@ -365,13 +365,13 @@ public class ScanOrchestrator {
             moduleStatus.put(ScanCheck.ROBOTS.name(),            moduleStateVerificado(robotsFuture, ROBOTS_RESPONDEU));
             moduleStatus.put(ScanCheck.SECURITY_TXT.name(),      moduleStateVerificado(secTxtFuture, SECURITY_TXT_RESPONDEU));
             moduleStatus.put(ScanCheck.DNS_EMAIL.name(),         moduleState(dnsFuture));
-            moduleStatus.put(ScanCheck.HTTP_METHODS.name(),      moduleState(methodsFuture));
-            moduleStatus.put(ScanCheck.DIRECTORY_LISTING.name(), moduleState(dirListFuture));
+            moduleStatus.put(ScanCheck.HTTP_METHODS.name(),      moduleStateVerificado(methodsFuture, Objects::nonNull));
+            moduleStatus.put(ScanCheck.DIRECTORY_LISTING.name(), moduleStateVerificado(dirListFuture, Objects::nonNull));
             moduleStatus.put(ScanCheck.SUBDOMAIN_TAKEOVER.name(),moduleState(takeoverFuture));
-            moduleStatus.put(ScanCheck.SOURCE_MAPS.name(),       moduleState(sourceMapFuture));
-            moduleStatus.put(ScanCheck.HOST_HEADER.name(),       moduleState(hostHeaderFuture));
-            moduleStatus.put(ScanCheck.API_DOCS.name(),          moduleState(apiDocsFuture));
-            moduleStatus.put(ScanCheck.GRAPHQL.name(),           moduleState(graphQlFuture));
+            moduleStatus.put(ScanCheck.SOURCE_MAPS.name(),       moduleStateVerificado(sourceMapFuture, Objects::nonNull));
+            moduleStatus.put(ScanCheck.HOST_HEADER.name(),       moduleStateVerificado(hostHeaderFuture, Objects::nonNull));
+            moduleStatus.put(ScanCheck.API_DOCS.name(),          moduleStateVerificado(apiDocsFuture, Objects::nonNull));
+            moduleStatus.put(ScanCheck.GRAPHQL.name(),           moduleStateVerificado(graphQlFuture, Objects::nonNull));
             moduleStatus.put(ScanCheck.CERT_TRANSPARENCY.name(),moduleStateVerificado(certTransFuture, CT_RESPONDEU));
             moduleStatus.put(ScanCheck.TECH_FINGERPRINT.name(), moduleState(fingerprintFuture));
             moduleStatus.put(ScanCheck.CVE.name(),               moduleStateVerificado(cveFuture, CVE_RESPONDEU));
@@ -390,16 +390,16 @@ public class ScanOrchestrator {
                     ? List.of() : robots.sensitivePaths();
             Boolean                       robotsTxtPresent         = robots == null
                     ? null : robots.present();
-            List<HttpMethodFinding>       dangerousHttpMethods     = methodsFuture.getNow(List.of());
-            List<DirectoryListingFinding> directoryListingFindings = dirListFuture.getNow(List.of());
+            List<HttpMethodFinding>       dangerousHttpMethods     = achadosDe(methodsFuture);
+            List<DirectoryListingFinding> directoryListingFindings = achadosDe(dirListFuture);
             DnsSecurityResult             dnsSecurityResult        = dnsFuture.getNow(null);
             TechFingerprintResult             techFingerprint      = fingerprintFuture.getNow(null);
             List<SubdomainTakeoverFinding>    takeoverFindings     = takeoverFuture.getNow(List.of());
             CertTransparencyResult               certTransparency     = certTransFuture.getNow(null);
-            List<HostHeaderFinding>    hostHeaderFindings   = hostHeaderFuture.getNow(List.of());
-            List<SourceMapFinding>     sourceMapFindings    = sourceMapFuture.getNow(List.of());
-            List<ApiDocsExposureFinding>         apiDocsExposure      = apiDocsFuture.getNow(List.of());
-            List<GraphQlIntrospectionFinding>    graphQlIntrospection = graphQlFuture.getNow(List.of());
+            List<HostHeaderFinding>    hostHeaderFindings   = achadosDe(hostHeaderFuture);
+            List<SourceMapFinding>     sourceMapFindings    = achadosDe(sourceMapFuture);
+            List<ApiDocsExposureFinding>         apiDocsExposure      = achadosDe(apiDocsFuture);
+            List<GraphQlIntrospectionFinding>    graphQlIntrospection = achadosDe(graphQlFuture);
             CVECorrelationService.Correlacao cveCorrelacao         = cveFuture.getNow(null);
             List<CVEFinding>              cveFindings              = cveCorrelacao != null
                     ? cveCorrelacao.achados() : List.of();
@@ -458,7 +458,7 @@ public class ScanOrchestrator {
                     .changes(scanChangeDetector.detect(
                             buildPartialForDiff(passiveScore, sslInfo, analyzedHeaders,
                                     serverVersionExposed, dangerousHttpMethods, List.of(),
-                                    dnsSecurityResult, null, techFingerprint, List.of()),
+                                    dnsSecurityResult, null, techFingerprint, List.of(), moduleStatus),
                             previousScan))                             // ← change detection
                     .moduleStatus(moduleStatus)
                     .relatedHostHeaders(relatedHostHeaders)
@@ -511,34 +511,34 @@ public class ScanOrchestrator {
                             () -> corsAnalyzerService.analyze(target)), activePool).exceptionally(e -> null);
             var filesFuture    = CompletableFuture.supplyAsync(
                     progresso.acompanha(ScanCheck.SENSITIVE_FILES,
-                            () -> sensitiveFileService.scan(target)), activePool).exceptionally(e -> List.of());
+                            () -> sensitiveFileService.scan(target)), activePool).exceptionally(e -> null);
             var wafFuture      = CompletableFuture.supplyAsync(
                     progresso.acompanha(ScanCheck.WAF,
                             () -> wafDetectionService.scan(target)), activePool).exceptionally(e -> null);
             var redirectFuture = CompletableFuture.supplyAsync(
                     progresso.acompanha(ScanCheck.OPEN_REDIRECT,
-                            () -> openRedirectService.scan(target, true)), activePool).exceptionally(e -> List.of());
+                            () -> openRedirectService.scan(target, true)), activePool).exceptionally(e -> null);
             var xssFuture = inputSurfaceDetected
                     ? CompletableFuture.supplyAsync(progresso.acompanha(ScanCheck.REFLECTED_XSS,
-                            () -> xssProbeService.reflectedMarkerAppears(target)), activePool).exceptionally(e -> false)
+                            () -> xssProbeService.reflectedMarkerAppears(target)), activePool).exceptionally(e -> null)
                     : CompletableFuture.completedFuture(false);
             var dbFuture = inputSurfaceDetected
                     ? CompletableFuture.supplyAsync(progresso.acompanha(ScanCheck.DB_ERROR,
-                            () -> errorDisclosureService.detectsDbErrorLeakage(target)), activePool).exceptionally(e -> false)
+                            () -> errorDisclosureService.detectsDbErrorLeakage(target)), activePool).exceptionally(e -> null)
                     : CompletableFuture.completedFuture(false);
             var pathTraversalFuture = inputSurfaceDetected
                     ? CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.PATH_TRAVERSAL,
-                                    () -> pathTraversalService.scan(target)), activePool).exceptionally(e -> List.of())
+                                    () -> pathTraversalService.scan(target)), activePool).exceptionally(e -> null)
                     : CompletableFuture.completedFuture(List.<PathTraversalFinding>of());
             // CRLF roda SEMPRE em modo ativo — inclui path injection que não depende de parâmetros
             var crlfFuture = CompletableFuture.supplyAsync(
                     progresso.acompanha(ScanCheck.CRLF,
-                            () -> crlfService.scan(target)), activePool).exceptionally(e -> List.of());
+                            () -> crlfService.scan(target)), activePool).exceptionally(e -> null);
             var ssrfFuture = inputSurfaceDetected
                     ? CompletableFuture.supplyAsync(
                             progresso.acompanha(ScanCheck.SSRF,
-                                    () -> ssrfService.scan(target)), activePool).exceptionally(e -> List.of())
+                                    () -> ssrfService.scan(target)), activePool).exceptionally(e -> null)
                     : CompletableFuture.completedFuture(List.<SsrfFinding>of());
             var portFuture = (host != null && !host.isBlank())
                     ? CompletableFuture.supplyAsync(progresso.acompanha(ScanCheck.PORT_SCAN,
@@ -556,37 +556,37 @@ public class ScanOrchestrator {
 
             // ── Status dos módulos ativos ─────────────────────────────────────
             // Probes dependentes de superfície de input (query params): SKIPPED quando ausentes.
-            moduleStatus.put(ScanCheck.CORS.name(),            moduleState(corsFuture));
-            moduleStatus.put(ScanCheck.SENSITIVE_FILES.name(), moduleState(filesFuture));
-            moduleStatus.put(ScanCheck.WAF.name(),             moduleState(wafFuture));
-            moduleStatus.put(ScanCheck.OPEN_REDIRECT.name(),   moduleState(redirectFuture));
-            moduleStatus.put(ScanCheck.CRLF.name(),            moduleState(crlfFuture));
+            moduleStatus.put(ScanCheck.CORS.name(),            moduleStateVerificado(corsFuture, CORS_RESPONDEU));
+            moduleStatus.put(ScanCheck.SENSITIVE_FILES.name(), moduleStateVerificado(filesFuture, Objects::nonNull));
+            moduleStatus.put(ScanCheck.WAF.name(),             moduleStateVerificado(wafFuture, Objects::nonNull));
+            moduleStatus.put(ScanCheck.OPEN_REDIRECT.name(),   moduleStateVerificado(redirectFuture, Objects::nonNull));
+            moduleStatus.put(ScanCheck.CRLF.name(),            moduleStateVerificado(crlfFuture, Objects::nonNull));
             moduleStatus.put(ScanCheck.PORT_SCAN.name(),
                     (host != null && !host.isBlank()) ? moduleState(portFuture) : "SKIPPED");
             moduleStatus.put(ScanCheck.REFLECTED_XSS.name(),
-                    inputSurfaceDetected ? moduleState(xssFuture) : "SKIPPED");
+                    inputSurfaceDetected ? moduleStateVerificado(xssFuture, Objects::nonNull) : "SKIPPED");
             moduleStatus.put(ScanCheck.DB_ERROR.name(),
-                    inputSurfaceDetected ? moduleState(dbFuture) : "SKIPPED");
+                    inputSurfaceDetected ? moduleStateVerificado(dbFuture, Objects::nonNull) : "SKIPPED");
             moduleStatus.put(ScanCheck.PATH_TRAVERSAL.name(),
-                    inputSurfaceDetected ? moduleState(pathTraversalFuture) : "SKIPPED");
+                    inputSurfaceDetected ? moduleStateVerificado(pathTraversalFuture, Objects::nonNull) : "SKIPPED");
             moduleStatus.put(ScanCheck.SSRF.name(),
-                    inputSurfaceDetected ? moduleState(ssrfFuture) : "SKIPPED");
+                    inputSurfaceDetected ? moduleStateVerificado(ssrfFuture, Objects::nonNull) : "SKIPPED");
 
             // Além do timeout, esta passada é o que transforma em PULADO os probes que
             // não tinham onde rodar — sem superfície de input, sem host para as portas.
             progresso.sincroniza(moduleStatus);
 
             CorsResult                 corsResult            = corsFuture.getNow(null);
-            List<SensitiveFileFinding> sensitiveFiles        = filesFuture.getNow(List.of());
+            List<SensitiveFileFinding> sensitiveFiles        = achadosDe(filesFuture);
             WafDetectionResult         wafDetectionResult    = wafFuture.getNow(null);
-            List<OpenRedirectFinding>  openRedirectFindings  = redirectFuture.getNow(List.of());
+            List<OpenRedirectFinding>  openRedirectFindings  = achadosDe(redirectFuture);
             boolean xssProbePerformed     = inputSurfaceDetected;
-            boolean reflectedXssSuspected = xssFuture.getNow(false);
-            boolean dbErrorLeakage        = dbFuture.getNow(false);
+            boolean reflectedXssSuspected = Boolean.TRUE.equals(xssFuture.getNow(null));
+            boolean dbErrorLeakage        = Boolean.TRUE.equals(dbFuture.getNow(null));
             List<PortFinding> openPorts           = portFuture.getNow(List.of());
-            List<PathTraversalFinding> pathTraversal = pathTraversalFuture.getNow(List.of());
-            List<SsrfFinding> ssrfFindings = ssrfFuture.getNow(List.of());
-            List<CrlfFinding> crlfFindings = crlfFuture.getNow(List.of());
+            List<PathTraversalFinding> pathTraversal = achadosDe(pathTraversalFuture);
+            List<SsrfFinding> ssrfFindings = achadosDe(ssrfFuture);
+            List<CrlfFinding> crlfFindings = achadosDe(crlfFuture);
 
             ScoreResult score = scoreService.calculate(
                     sslInfo, tlsDetails, analyzedHeaders, redirectsToHttps,
@@ -641,7 +641,8 @@ public class ScanOrchestrator {
                     .changes(scanChangeDetector.detect(              // ← change detection
                             buildPartialForDiff(score, sslInfo, analyzedHeaders,
                                     serverVersionExposed, dangerousHttpMethods, openPorts,
-                                    dnsSecurityResult, wafDetectionResult, techFingerprint, sensitiveFiles),
+                                    dnsSecurityResult, wafDetectionResult, techFingerprint, sensitiveFiles,
+                                    moduleStatus),
                             previousScan))
                     .moduleStatus(moduleStatus)
                     .relatedHostHeaders(relatedHostHeaders)
@@ -684,8 +685,10 @@ public class ScanOrchestrator {
             boolean serverVersionExposed, List<HttpMethodFinding> methods,
             List<PortFinding> ports, DnsSecurityResult dns,
             WafDetectionResult waf, TechFingerprintResult tech,
-            List<SensitiveFileFinding> files) {
+            List<SensitiveFileFinding> files, Map<String, String> moduleStatus) {
         return ScanResult.builder()
+                // Sem isto o detector não separa "sumiu" de "não foi verificado".
+                .moduleStatus(moduleStatus)
                 // O idioma entra mesmo num resultado que só serve para o diff: o
                 // detector compara o valor cru do cabeçalho apenas entre scans do
                 // MESMO idioma, e sem o carimbo aqui ele nunca reconheceria o par.
@@ -715,6 +718,20 @@ public class ScanOrchestrator {
     static final java.util.function.Predicate<SecurityTxtService.SecurityTxtResult> SECURITY_TXT_RESPONDEU =
             Objects::nonNull;
 
+    /** CORS respondeu: {@code tested} false é "nada achado, e um dos dois pedidos não respondeu". */
+    static final java.util.function.Predicate<CorsResult> CORS_RESPONDEU =
+            c -> c != null && c.isTested();
+
+    /**
+     * Os achados de um módulo. Sem veredito ({@code null}) vira lista vazia aqui: quem diz
+     * que o módulo não foi verificado é o {@code moduleStatus}, e o laudo sempre levou
+     * lista nestes campos.
+     */
+    private static <T> List<T> achadosDe(CompletableFuture<List<T>> f) {
+        List<T> achados = f.getNow(null);
+        return achados != null ? achados : List.of();
+    }
+
     /**
      * Estado de um módulo: completou dentro do orçamento da fase (sucesso ou fallback
      * via exceptionally) = "OK"; não completou a tempo = "TIMEOUT" (não verificado —
@@ -725,15 +742,15 @@ public class ScanOrchestrator {
     }
 
     /**
-     * Estado de um módulo cuja resposta pode não vir: serviço externo (NVD, logs de CT)
-     * ou arquivo do alvo (robots.txt, security.txt). Terminar a tempo não basta, a
-     * resposta precisa ter vindo. Sem ela, o módulo sai "ERROR" e entra no aviso de
-     * resultado parcial.
+     * Estado de um módulo cuja resposta pode não vir: serviço externo (NVD, logs de CT),
+     * arquivo do alvo (robots.txt, security.txt) ou sonda no alvo (ver {@link Sondagem}).
+     * Terminar a tempo não basta, a resposta precisa ter vindo. Sem ela, o módulo sai
+     * "ERROR" e entra no aviso de resultado parcial.
      *
      * Antes saía "OK" com lista vazia, e "sem CVE" era igual a "o NVD não respondeu"
      * (BUG-16 do cyberaudit-qa). Com os arquivos do alvo, "ausente" era igual a
-     * "demorou demais" (BUG-23). O future já trocou exceção por null (exceptionally),
-     * então o getNow não lança.
+     * "demorou demais" (BUG-23), e com as sondas, "nada exposto" também (BUG-25). O
+     * future já trocou exceção por null (exceptionally), então o getNow não lança.
      */
     static <T> String moduleStateVerificado(CompletableFuture<T> f,
                                             java.util.function.Predicate<T> respondeu) {

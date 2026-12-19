@@ -4,6 +4,7 @@ import com.joao.cyberaudit.model.FormSurfaceResult;
 import com.joao.cyberaudit.model.HttpFetchResult;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -111,7 +112,15 @@ public class HttpFetchService {
         return false;
     }
 
-    public Map<String, String> fetchWithOrigin(String url, String origin) {
+    /**
+     * Headers da resposta a um pedido com {@code Origin}, com os nomes em minúsculas.
+     *
+     * Lança a falha de rede em vez de devolver um mapa vazio: vazio é "respondeu sem
+     * headers de CORS", e o laudo dizia isso de um alvo que não respondeu (BUG-25 do
+     * cyberaudit-qa).
+     */
+    public Map<String, String> fetchWithOrigin(String url, String origin)
+            throws IOException, InterruptedException {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -128,8 +137,8 @@ public class HttpFetchService {
             });
             return normalized;
 
-        } catch (Exception e) {
-            return Map.of();
+        } catch (RuntimeException e) {
+            return Map.of();   // redirect recusado pelo SsrfGuard: o alvo respondeu
         }
     }
 

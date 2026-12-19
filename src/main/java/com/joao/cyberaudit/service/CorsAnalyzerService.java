@@ -18,32 +18,50 @@ public class CorsAnalyzerService {
         this.catalog          = catalog;
     }
 
+    /**
+     * Testa a política de CORS com uma origem desconhecida e com a origem {@code null}.
+     *
+     * {@code tested} sai false quando nenhum problema foi achado e um dos dois pedidos
+     * ficou sem resposta. Problema achado em um deles vale, mesmo com o outro sem
+     * resposta: é a mesma regra do {@link Sondagem}.
+     */
     public CorsResult analyze(String url) {
+        Map<String, String> headers     = Map.of();
+        Map<String, String> nullHeaders = Map.of();
+        Exception semResposta = null;
         try {
-            Map<String, String> headers = httpFetchService.fetchWithOrigin(url, PROBE_ORIGIN);
-            String acao = headers.getOrDefault("access-control-allow-origin", "");
-            String acac = headers.getOrDefault("access-control-allow-credentials", "");
-
-            boolean wildcard    = acao.equals("*");
-            boolean reflects    = acao.equalsIgnoreCase(PROBE_ORIGIN);
-            boolean credentials = acac.equalsIgnoreCase("true");
-
-            Map<String, String> nullHeaders = httpFetchService.fetchWithOrigin(url, "null");
-            boolean nullAccepted = nullHeaders
-                    .getOrDefault("access-control-allow-origin", "")
-                    .equalsIgnoreCase("null");
-
-            return new CorsResult(
-                    true,
-                    acao.isBlank() ? "NOT_SET" : acao,
-                    wildcard, reflects, credentials, nullAccepted,
-                    buildMessage(wildcard, reflects, credentials, nullAccepted, acao)
-            );
-
+            headers = httpFetchService.fetchWithOrigin(url, PROBE_ORIGIN);
         } catch (Exception e) {
-            return new CorsResult(false, "NOT_TESTED", false, false, false, false,
-                    catalog.desc("CORS_PROBE_FALHOU", e.getMessage()));
+            semResposta = e;
         }
+        try {
+            nullHeaders = httpFetchService.fetchWithOrigin(url, "null");
+        } catch (Exception e) {
+            semResposta = e;
+        }
+
+        String acao = headers.getOrDefault("access-control-allow-origin", "");
+        String acac = headers.getOrDefault("access-control-allow-credentials", "");
+
+        boolean wildcard     = acao.equals("*");
+        boolean reflects     = acao.equalsIgnoreCase(PROBE_ORIGIN);
+        boolean credentials  = acac.equalsIgnoreCase("true");
+        boolean nullAccepted = nullHeaders
+                .getOrDefault("access-control-allow-origin", "")
+                .equalsIgnoreCase("null");
+
+        boolean temProblema = reflects || (wildcard && credentials) || nullAccepted;
+        if (semResposta != null && !temProblema) {
+            return new CorsResult(false, "NOT_TESTED", false, false, false, false,
+                    catalog.desc("CORS_PROBE_FALHOU", semResposta.getMessage()));
+        }
+
+        return new CorsResult(
+                true,
+                acao.isBlank() ? "NOT_SET" : acao,
+                wildcard, reflects, credentials, nullAccepted,
+                buildMessage(wildcard, reflects, credentials, nullAccepted, acao)
+        );
     }
 
     /**

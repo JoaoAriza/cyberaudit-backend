@@ -11,7 +11,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -37,36 +36,41 @@ public class OpenRedirectService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
+    /**
+     * Testa redirecionamento aberto nos parâmetros conhecidos.
+     *
+     * {@code null} = não verificado: nada foi achado e algum pedido ficou sem resposta.
+     * Ver {@link Sondagem}.
+     */
     public List<OpenRedirectFinding> scan(String targetUrl, boolean activeMode) {
-        List<OpenRedirectFinding> findings = new ArrayList<>();
+        Sondagem<OpenRedirectFinding> sondagem = new Sondagem<>();
 
         if (activeMode) {
             String base = extractBase(targetUrl);
-            if (base == null) return findings;
+            if (base == null) return List.of();
 
             for (String param : REDIRECT_PARAMS) {
                 for (String payload : PAYLOADS) {
                     String testUrl = base + "/?" + param + "=" + encode(payload);
-                    OpenRedirectFinding finding = probe(param, testUrl);
+                    OpenRedirectFinding finding = probe(param, testUrl, sondagem);
                     if (finding != null) {
-                        findings.add(finding);
+                        sondagem.registra(finding);
                         break;
                     }
                 }
             }
         } else if (targetUrl.contains("?")) {
-            findings.addAll(testExistingParams(targetUrl));
+            testExistingParams(targetUrl, sondagem);
         }
 
-        return findings;
+        return sondagem.veredito();
     }
 
-    private List<OpenRedirectFinding> testExistingParams(String url) {
-        List<OpenRedirectFinding> findings = new ArrayList<>();
+    private void testExistingParams(String url, Sondagem<OpenRedirectFinding> sondagem) {
         try {
             URI uri = URI.create(url);
             String query = uri.getQuery();
-            if (query == null) return findings;
+            if (query == null) return;
 
             String base = url.substring(0, url.indexOf('?'));
 
@@ -76,18 +80,17 @@ public class OpenRedirectService {
 
                 for (String payload : PAYLOADS) {
                     String testUrl = base + "?" + key + "=" + encode(payload);
-                    OpenRedirectFinding finding = probe(key, testUrl);
+                    OpenRedirectFinding finding = probe(key, testUrl, sondagem);
                     if (finding != null) {
-                        findings.add(finding);
+                        sondagem.registra(finding);
                         break;
                     }
                 }
             }
         } catch (Exception ignored) {}
-        return findings;
     }
 
-    private OpenRedirectFinding probe(String param, String testUrl) {
+    private OpenRedirectFinding probe(String param, String testUrl, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(testUrl))
                     .GET()
@@ -108,6 +111,7 @@ public class OpenRedirectService {
             return new OpenRedirectFinding(param, testUrl, location, true, "HIGH");
 
         } catch (Exception e) {
+            sondagem.falhou(e);
             return null;
         }
     }

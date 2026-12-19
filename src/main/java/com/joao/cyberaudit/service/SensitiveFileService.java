@@ -85,20 +85,24 @@ public class SensitiveFileService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
+    /**
+     * Procura os arquivos sensíveis da lista.
+     *
+     * {@code null} = não verificado: nada foi achado e algum pedido ficou sem resposta.
+     * Ver {@link Sondagem}.
+     */
     public List<SensitiveFileFinding> scan(String baseUrl) {
-        List<SensitiveFileFinding> findings = new ArrayList<>();
         String base = extractBase(baseUrl);
-        if (base == null) return findings;
+        if (base == null) return List.of();
 
+        Sondagem<SensitiveFileFinding> sondagem = new Sondagem<>();
         for (FileTarget target : TARGETS) {
-            SensitiveFileFinding finding = probe(base, target);
-            if (finding != null) findings.add(finding);
+            sondagem.registra(probe(base, target, sondagem));
         }
-
-        return findings;
+        return sondagem.veredito();
     }
 
-    private SensitiveFileFinding probe(String base, FileTarget target) {
+    private SensitiveFileFinding probe(String base, FileTarget target, Sondagem<?> sondagem) {
         try {
             String url = base + target.path;
 
@@ -130,6 +134,7 @@ public class SensitiveFileService {
                     target.path, status, "EXPOSED", preview, target.severity);
 
         } catch (Exception e) {
+            sondagem.falhou(e);
             return null;
         }
     }

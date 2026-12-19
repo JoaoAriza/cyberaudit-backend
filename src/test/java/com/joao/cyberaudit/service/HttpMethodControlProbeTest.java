@@ -83,7 +83,7 @@ class HttpMethodControlProbeTest {
         // controle é a garantia mesmo quando o status não é 200.
         var r = com(Map.of(
                 HttpMethodService.CONTROL_METHOD, HTML,
-                "PUT", HTML, "DELETE", HTML));
+                "PUT", HTML, "DELETE", HTML, "TRACE", HTML));
 
         assertTrue(r.scan("https://loja.exemplo.com/").isEmpty());
     }
@@ -176,6 +176,7 @@ class HttpMethodControlProbeTest {
         // POLÍTICA (não está no mapa), não a recusa do JDK.
         var r = com(Map.of(
                 HttpMethodService.CONTROL_METHOD, new int[]{405},  // servidor discrimina
+                "PUT", new int[]{405}, "DELETE", new int[]{405}, "TRACE", new int[]{405},
                 "CONNECT", new int[]{200}));                        // mesmo "aceitando"
 
         assertTrue(acha(r.scan("https://alvo.exemplo.com/"), "CONNECT").isEmpty());

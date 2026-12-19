@@ -189,4 +189,15 @@ public class ScanResult {
      * Aplicado por {@code ScanEntitlementService} — nunca muta o resultado em cache.
      */
     private boolean detailsLocked;
+
+    /**
+     * A verificação terminou sem veredito ({@code ERROR} ou {@code TIMEOUT})?
+     *
+     * {@code SKIPPED} não entra: é decisão do scan. Resultado antigo do histórico, sem
+     * {@code moduleStatus}, conta como verificado.
+     */
+    public boolean semVeredito(ScanCheck check) {
+        String estado = moduleStatus == null ? null : moduleStatus.get(check.name());
+        return "ERROR".equals(estado) || "TIMEOUT".equals(estado);
+    }
 }

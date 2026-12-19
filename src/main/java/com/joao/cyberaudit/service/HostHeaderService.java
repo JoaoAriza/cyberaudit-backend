@@ -9,7 +9,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -51,24 +50,24 @@ public class HostHeaderService {
      * Executa em scan passivo e ativo — não depende de query params.
      *
      * @param targetUrl  URL do alvo (sem query string obrigatória)
-     * @return lista de findings (normalmente 0 ou poucos — 1 por header vulnerável)
+     * @return lista de findings (normalmente 0 ou poucos — 1 por header vulnerável), ou
+     *         {@code null} = não verificado (nada achado e algum pedido sem resposta, ver
+     *         {@link Sondagem})
      */
     public List<HostHeaderFinding> scan(String targetUrl) {
-        List<HostHeaderFinding> findings = new ArrayList<>();
-        if (targetUrl == null || targetUrl.isBlank()) return findings;
+        if (targetUrl == null || targetUrl.isBlank()) return List.of();
 
         // Extrai apenas o base URL (sem query string) para minimizar variáveis
         String base = stripQuery(targetUrl);
 
+        Sondagem<HostHeaderFinding> sondagem = new Sondagem<>();
         for (String header : PROBE_HEADERS) {
-            HostHeaderFinding finding = probeHeader(base, header);
-            if (finding != null) findings.add(finding);
+            sondagem.registra(probeHeader(base, header, sondagem));
         }
-
-        return findings;
+        return sondagem.veredito();
     }
 
-    private HostHeaderFinding probeHeader(String url, String headerName) {
+    private HostHeaderFinding probeHeader(String url, String headerName, Sondagem<?> sondagem) {
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -135,7 +134,9 @@ public class HostHeaderService {
                         .build();
             }
 
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            sondagem.falhou(e);
+        }
 
         return null;
     }

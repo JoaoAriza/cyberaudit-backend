@@ -8,7 +8,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -93,6 +92,10 @@ public class HttpMethodService {
      * achado de método é confiável: devolve lista vazia. Se a sonda de controle
      * falha na rede (null), segue no melhor esforço: só suprime quando há PROVA de
      * catch-all, nunca por um erro transitório que esconderia achado real.
+     *
+     * Devolve {@code null} ("não verificado", ver {@link Sondagem}) quando nada foi
+     * achado e algum dos métodos testados ficou sem resposta. O controle não entra
+     * nessa conta: com os três métodos rejeitados, não há achado para ele confirmar.
      */
     public List<HttpMethodFinding> scan(String url) {
         Probe control = send(url, CONTROL_METHOD);
@@ -100,12 +103,13 @@ public class HttpMethodService {
             return List.of();
         }
 
-        List<HttpMethodFinding> findings = new ArrayList<>();
+        Sondagem<HttpMethodFinding> sondagem = new Sondagem<>();
         for (Map.Entry<String, MethodRisk> entry : METHOD_RISKS.entrySet()) {
-            HttpMethodFinding finding = classify(url, entry.getKey(), entry.getValue());
-            if (finding != null) findings.add(finding);
+            Probe resposta = send(url, entry.getKey());
+            if (resposta == null) sondagem.semResposta();
+            else sondagem.registra(classify(resposta, entry.getKey(), entry.getValue()));
         }
-        return findings;
+        return sondagem.veredito();
     }
 
     /**
@@ -120,10 +124,7 @@ public class HttpMethodService {
         return !rejeitado(control) && !requerAuth(control.status());
     }
 
-    private HttpMethodFinding classify(String url, String method, MethodRisk risk) {
-        Probe p = send(url, method);
-        if (p == null) return null;
-
+    private HttpMethodFinding classify(Probe p, String method, MethodRisk risk) {
         // Método explicitamente rejeitado, rota inexistente, redirect ou erro: não
         // confirma nada.
         if (rejeitado(p)) return null;

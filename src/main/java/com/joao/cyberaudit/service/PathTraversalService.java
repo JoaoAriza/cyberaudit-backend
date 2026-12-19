@@ -10,7 +10,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -81,11 +80,14 @@ public class PathTraversalService {
      * So executa se a URL contem query string (inputSurfaceDetected = true).
      *
      * @param urlWithParams  URL completa com query string
-     * @return lista de findings (normalmente 0 ou 1 — para na primeira confirmacao por param)
+     * @return lista de findings (normalmente 0 ou 1 — para na primeira confirmacao por param),
+     *         ou {@code null} = não verificado (nada achado e algum pedido sem resposta, ver
+     *         {@link Sondagem})
      */
     public List<PathTraversalFinding> scan(String urlWithParams) {
-        List<PathTraversalFinding> findings = new ArrayList<>();
-        if (urlWithParams == null || !urlWithParams.contains("?")) return findings;
+        if (urlWithParams == null || !urlWithParams.contains("?")) return List.of();
+
+        Sondagem<PathTraversalFinding> sondagem = new Sondagem<>();
 
         // Extrai pares chave=valor da query string
         int q     = urlWithParams.indexOf('?');
@@ -100,18 +102,16 @@ public class PathTraversalService {
             if (!FILE_PARAMS.contains(key)) continue;
 
             // Testa payloads para este parametro ate encontrar confirmacao
-            PathTraversalFinding finding = probeParam(base, query, kv[0], pairs);
-            if (finding != null) {
-                findings.add(finding);
-                // Nao continua testando o mesmo parametro apos confirmacao
-            }
+            // (nao continua testando o mesmo parametro apos confirmacao)
+            sondagem.registra(probeParam(base, query, kv[0], pairs, sondagem));
         }
 
-        return findings;
+        return sondagem.veredito();
     }
 
     private PathTraversalFinding probeParam(String base, String originalQuery,
-                                             String paramName, String[] allPairs) {
+                                             String paramName, String[] allPairs,
+                                             Sondagem<?> sondagem) {
         for (String[] payloadEntry : PAYLOADS) {
             String payloadRaw    = payloadEntry[0];
             String targetDesc    = payloadEntry[1];
@@ -143,7 +143,9 @@ public class PathTraversalService {
                             .severity("CRITICAL")
                             .build();
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                sondagem.falhou(e);
+            }
         }
         return null;
     }

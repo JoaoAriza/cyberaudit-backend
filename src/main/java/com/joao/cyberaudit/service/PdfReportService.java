@@ -924,8 +924,8 @@ public class PdfReportService {
     private void activeSection(ScanResult r) throws IOException {
         secHead("ACTIVE CHECKS");
         kv("Input surface detected",  o(r.isInputSurfaceDetected()),    r.isInputSurfaceDetected()    ? HIGH : OK);
-        kv("DB error leakage",        o(r.isDbErrorLeakageSuspected()),  r.isDbErrorLeakageSuspected() ? CRIT : OK);
-        kv("Reflected XSS suspected", o(r.isReflectedXssSuspected()),   r.isReflectedXssSuspected()   ? CRIT : OK);
+        kvSonda(r, ScanCheck.DB_ERROR,      "DB error leakage",        r.isDbErrorLeakageSuspected());
+        kvSonda(r, ScanCheck.REFLECTED_XSS, "Reflected XSS suspected", r.isReflectedXssSuspected());
         if (r.getWafDetectionResult() != null && r.getWafDetectionResult().isDetected()) {
             sep();
             WafDetectionResult waf = r.getWafDetectionResult();
@@ -936,6 +936,12 @@ public class PdfReportService {
             if (waf.getEvidence() != null) kv("Evidence", waf.getEvidence());
         }
         cy -= 6;
+    }
+
+    /** Sem resposta do site, "false" em verde afirmaria um teste que não concluiu (BUG-25). */
+    private void kvSonda(ScanResult r, ScanCheck check, String key, boolean suspeito) throws IOException {
+        if (r.semVeredito(check)) kv(key, "not verified", MED);
+        else kv(key, o(suspeito), suspeito ? CRIT : OK);
     }
 
     private void corsSection(ScanResult r) throws IOException {

@@ -9,7 +9,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -139,38 +138,37 @@ public class SourceMapService {
     /**
      * Executa scan de source maps e debug endpoints.
      * Roda no passive pool — não depende de query params.
+     *
+     * {@code null} = não verificado: nada foi achado e algum pedido ficou sem resposta.
+     * Ver {@link Sondagem}.
      */
     public List<SourceMapFinding> scan(String targetUrl) {
-        List<SourceMapFinding> findings = new ArrayList<>();
-        if (targetUrl == null || targetUrl.isBlank()) return findings;
+        if (targetUrl == null || targetUrl.isBlank()) return List.of();
 
         String base = baseUrl(targetUrl);
+        Sondagem<SourceMapFinding> sondagem = new Sondagem<>();
 
         // 1. Source maps via headers e arquivos .map
-        findings.addAll(scanSourceMaps(targetUrl, base));
+        scanSourceMaps(targetUrl, base, sondagem);
 
         // 2. Spring Boot Actuator
         for (ActuatorTarget entry : ACTUATOR_ENDPOINTS) {
-            SourceMapFinding f = probeActuator(base + entry.path(), entry);
-            if (f != null) findings.add(f);
+            sondagem.registra(probeActuator(base + entry.path(), entry, sondagem));
         }
 
         // 4. Debug endpoints de outros frameworks
         for (DebugTarget entry : DEBUG_ENDPOINTS) {
-            SourceMapFinding f = probeDebugEndpoint(base + entry.path(), entry);
-            if (f != null) findings.add(f);
+            sondagem.registra(probeDebugEndpoint(base + entry.path(), entry, sondagem));
         }
 
-        return findings;
+        return sondagem.veredito();
     }
 
     // ── Source Map Detection ─────────────────────────────────────────────────
 
-    private List<SourceMapFinding> scanSourceMaps(String targetUrl, String base) {
-        List<SourceMapFinding> findings = new ArrayList<>();
-
-        String mainBody = fetch(targetUrl);
-        if (mainBody == null) return findings;
+    private void scanSourceMaps(String targetUrl, String base, Sondagem<SourceMapFinding> sondagem) {
+        String mainBody = fetch(targetUrl, sondagem);
+        if (mainBody == null) return;
 
         // Extrai URLs de scripts do HTML da página principal
         Matcher m = SCRIPT_SRC.matcher(mainBody);
@@ -182,22 +180,19 @@ public class SourceMapService {
             checked++;
 
             // Verifica header SourceMap/X-SourceMap na resposta do JS
-            SourceMapFinding headerFinding = checkSourceMapHeader(jsUrl);
+            SourceMapFinding headerFinding = checkSourceMapHeader(jsUrl, sondagem);
             if (headerFinding != null) {
-                findings.add(headerFinding);
+                sondagem.registra(headerFinding);
                 continue;
             }
 
             // Tenta acessar o arquivo .map diretamente
             String mapUrl = stripQueryAndFragment(jsUrl) + ".map";
-            SourceMapFinding mapFinding = probeMapFile(mapUrl);
-            if (mapFinding != null) findings.add(mapFinding);
+            sondagem.registra(probeMapFile(mapUrl, sondagem));
         }
-
-        return findings;
     }
 
-    private SourceMapFinding checkSourceMapHeader(String jsUrl) {
+    private SourceMapFinding checkSourceMapHeader(String jsUrl, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(jsUrl))
                     .GET()
@@ -218,11 +213,13 @@ public class SourceMapService {
                         .severity("HIGH")
                         .build();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            sondagem.falhou(e);
+        }
         return null;
     }
 
-    private SourceMapFinding probeMapFile(String mapUrl) {
+    private SourceMapFinding probeMapFile(String mapUrl, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(mapUrl))
                     .GET()
@@ -245,7 +242,9 @@ public class SourceMapService {
                         .severity("HIGH")
                         .build();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            sondagem.falhou(e);
+        }
         return null;
     }
 
@@ -273,7 +272,7 @@ public class SourceMapService {
      * Na dúvida, descarta. Falso negativo custa um achado; falso positivo custa a
      * credibilidade do laudo inteiro — e é o cliente que descobre, como aqui.
      */
-    private SourceMapFinding probeActuator(String url, ActuatorTarget target) {
+    private SourceMapFinding probeActuator(String url, ActuatorTarget target, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -300,7 +299,9 @@ public class SourceMapService {
                     .severity(target.severity())
                     .build();
 
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            sondagem.falhou(e);
+        }
         return null;
     }
 
@@ -329,7 +330,7 @@ public class SourceMapService {
      * Sonda um endpoint de debug exigindo confirmação por marcador/formato
      * (SPAs respondem 200 + index.html em qualquer rota — sem marcador, descarta).
      */
-    private SourceMapFinding probeDebugEndpoint(String url, DebugTarget target) {
+    private SourceMapFinding probeDebugEndpoint(String url, DebugTarget target, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -356,7 +357,9 @@ public class SourceMapService {
                     .severity("MEDIUM")
                     .build();
 
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            sondagem.falhou(e);
+        }
         return null;
     }
 
@@ -392,7 +395,7 @@ public class SourceMapService {
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private String fetch(String url) {
+    private String fetch(String url, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -401,7 +404,8 @@ public class SourceMapService {
                     .build();
             HttpResponse<String> resp = client.send(req, ScannerHttp.limitedString());
             return resp.statusCode() == 200 ? resp.body() : null;
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            sondagem.falhou(e);
             return null;
         }
     }

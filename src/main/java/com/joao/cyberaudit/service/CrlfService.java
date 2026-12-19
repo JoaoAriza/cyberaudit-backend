@@ -9,7 +9,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -81,18 +80,19 @@ public class CrlfService {
      *    no valor de cada parâmetro individualmente.
      *
      * @param url URL completa (com ou sem query string)
-     * @return lista de findings (1 por vetor vulnerável encontrado)
+     * @return lista de findings (1 por vetor vulnerável encontrado), ou {@code null} = não
+     *         verificado (nada achado e algum pedido sem resposta, ver {@link Sondagem})
      */
     public List<CrlfFinding> scan(String url) {
-        List<CrlfFinding> findings = new ArrayList<>();
-        if (url == null || url.isBlank()) return findings;
+        if (url == null || url.isBlank()) return List.of();
+
+        Sondagem<CrlfFinding> sondagem = new Sondagem<>();
 
         // ── 1. Path injection ────────────────────────────────────────────────
-        CrlfFinding pathFinding = probePathInjection(url);
-        if (pathFinding != null) findings.add(pathFinding);
+        sondagem.registra(probePathInjection(url, sondagem));
 
         // ── 2. Query param injection (só se há parâmetros) ───────────────────
-        if (!findings.isEmpty()) return findings; // path já vulnerável, não precisa continuar
+        if (sondagem.achou()) return sondagem.veredito(); // path já vulnerável, não precisa continuar
         if (url.contains("?")) {
             int q = url.indexOf('?');
             String base  = url.substring(0, q);
@@ -104,22 +104,19 @@ public class CrlfService {
                 String   key = kv[0].trim();
                 if (key.isEmpty()) continue;
 
-                CrlfFinding finding = probeParam(base, query, key, pairs);
-                if (finding != null) {
-                    findings.add(finding);
-                    break; // Um finding de parâmetro é suficiente para confirmar a vulnerabilidade
-                }
+                sondagem.registra(probeParam(base, query, key, pairs, sondagem));
+                if (sondagem.achou()) break; // Um finding de parâmetro é suficiente para confirmar a vulnerabilidade
             }
         }
 
-        return findings;
+        return sondagem.veredito();
     }
 
     /**
      * Injeta payloads CRLF diretamente no path da URL.
      * Testa ex: https://example.com/%0d%0aX-CyberAudit-Test:%20crlf-probe-7x3k
      */
-    private CrlfFinding probePathInjection(String url) {
+    private CrlfFinding probePathInjection(String url, Sondagem<?> sondagem) {
         // Remove query string para injetar no path
         String base = url.contains("?") ? url.substring(0, url.indexOf('?')) : url;
         // Remove trailing slash para evitar duplo slash
@@ -144,13 +141,16 @@ public class CrlfService {
                 CrlfFinding f = checkProbeInResponse(resp, "path", payload, injectionType);
                 if (f != null) return f;
 
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                sondagem.falhou(e);
+            }
         }
         return null;
     }
 
     private CrlfFinding probeParam(String base, String originalQuery,
-                                    String paramName, String[] allPairs) {
+                                    String paramName, String[] allPairs,
+                                    Sondagem<?> sondagem) {
         for (String[] payloadEntry : PAYLOADS) {
             String payload       = payloadEntry[0];
             String injectionType = payloadEntry[1];
@@ -173,7 +173,9 @@ public class CrlfService {
                 CrlfFinding f = checkProbeInResponse(resp, paramName, payload, injectionType);
                 if (f != null) return f;
 
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                sondagem.falhou(e);
+            }
         }
         return null;
     }

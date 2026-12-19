@@ -33,12 +33,21 @@ public class WafDetectionService {
         this.catalog = catalog;
     }
 
+    /**
+     * Procura um WAF pelos headers e pela diferença de resposta a um payload malicioso.
+     *
+     * Devolve {@code null} ("não verificado", ver {@link Sondagem}) quando nenhum foi
+     * identificado e algum dos três pedidos ficou sem resposta. Antes isso saía como
+     * "nenhum WAF detectado", com desconto na nota — e derrubar a conexão de um payload
+     * malicioso é justamente o que alguns firewalls fazem (BUG-25 do cyberaudit-qa).
+     */
     public WafDetectionResult scan(String targetUrl) {
         WafDetectionResult.WafDetectionResultBuilder b = WafDetectionResult.builder();
+        Sondagem<WafDetectionResult> sondagem = new Sondagem<>();
 
         try {
             // Passo 1 — resposta normal (headers + status como baseline)
-            HttpResponse<Void> baseline = fetchResponse(targetUrl);
+            HttpResponse<Void> baseline = fetchResponse(targetUrl, sondagem);
             Map<String, List<String>> normalHeaders = baseline != null ? baseline.headers().map() : null;
             int baselineCode = baseline != null ? baseline.statusCode() : -1;
             WafMatch headerMatch = detectFromHeaders(normalHeaders);
@@ -76,9 +85,9 @@ public class WafDetectionService {
             // o baseline (root sem query) e um controle benigno (query string inócua). Se
             // as benignas também são bloqueadas, o 403 não vem de inspeção de payload —
             // é auth, bloqueio de UA, geo-block ou erro genérico → NÃO é WAF.
-            int    benignCode = fetchStatusCode(targetUrl + "?q=hello123");
+            int    benignCode = fetchStatusCode(targetUrl + "?q=hello123", sondagem);
             String probeUrl   = targetUrl + WAF_PROBES.get(0);
-            int    probeCode  = fetchStatusCode(probeUrl);
+            int    probeCode  = fetchStatusCode(probeUrl, sondagem);
 
             boolean baselineAllowed = isAllowed(baselineCode) && isAllowed(benignCode);
             boolean payloadBlocked  = probeCode == 403 || probeCode == 406;
@@ -135,7 +144,8 @@ public class WafDetectionService {
 
         WafDetectionResult result = b.build();
         result.setSummary(buildSummary(result));
-        return result;
+        if (result.isDetected()) sondagem.registra(result);
+        return sondagem.veredito() == null ? null : result;
     }
 
     // ── Internos ──────────────────────────────────────────────────────────────
@@ -231,7 +241,7 @@ public class WafDetectionService {
         return null;
     }
 
-    private HttpResponse<Void> fetchResponse(String url) {
+    private HttpResponse<Void> fetchResponse(String url, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -239,7 +249,10 @@ public class WafDetectionService {
                     .header("User-Agent", ScannerHttp.USER_AGENT)
                     .build();
             return ScannerHttp.sendFollowingSafely(client, req, HttpResponse.BodyHandlers.discarding());
-        } catch (Exception e) { return null; }
+        } catch (Exception e) {
+            sondagem.falhou(e);
+            return null;
+        }
     }
 
     /** Considera "permitido" status 2xx/3xx — usado para o controle benigno do diferencial. */
@@ -247,7 +260,7 @@ public class WafDetectionService {
         return code >= 200 && code < 400;
     }
 
-    private int fetchStatusCode(String url) {
+    private int fetchStatusCode(String url, Sondagem<?> sondagem) {
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .GET()
@@ -256,7 +269,10 @@ public class WafDetectionService {
                     .build();
             HttpResponse<Void> resp = ScannerHttp.sendFollowingSafely(client, req, HttpResponse.BodyHandlers.discarding());
             return resp.statusCode();
-        } catch (Exception e) { return -1; }
+        } catch (Exception e) {
+            sondagem.falhou(e);
+            return -1;
+        }
     }
 
     private String getHeader(Map<String, List<String>> headers, String name) {
