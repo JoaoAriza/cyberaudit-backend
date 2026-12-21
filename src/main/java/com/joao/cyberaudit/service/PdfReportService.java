@@ -71,7 +71,7 @@ public class PdfReportService {
     private static final float[] INFO_C  = {0.44f, 0.53f, 0.62f};
     private static final float[] OK      = {0.05f, 0.60f, 0.36f};
 
-    // ── Per-call state ────────────────────────────────────────────────────────
+    // ── Per-call state (protegido pelo synchronized do generatePdf) ───────────
     private PDDocument doc;
     private PDPageContentStream cs;
     private float cy;
@@ -96,8 +96,14 @@ public class PdfReportService {
         return generatePdf(r, ignored, account, UserTimeZoneService.PADRAO);
     }
 
-    /** @param zona fuso de quem pediu o PDF — o carimbo "Generated" sai nele. */
-    public byte[] generatePdf(ScanResult r, String ignored, Account account, ZoneId zona) {
+    /**
+     * Um PDF por vez (BUG-36, cyberaudit-qa): o documento e a marca ficam em campos desta
+     * classe, que é uma só para todos os clientes. Sem a trava, dois pedidos juntos davam erro
+     * ou misturavam os dados de um no laudo do outro. Gerar leva milissegundos.
+     *
+     * @param zona fuso de quem pediu o PDF — o carimbo "Generated" sai nele.
+     */
+    public synchronized byte[] generatePdf(ScanResult r, String ignored, Account account, ZoneId zona) {
         this.zona = zona;
         try {
             // ── Inicializa branding ──────────────────────────────────────────
