@@ -505,6 +505,9 @@ public class ScoreService {
             int ptPenalty = Math.min(pathTraversal.size() * 15, 20);
             score -= ptPenalty;
             notes.add(catalog.note("PATH_TRAVERSAL", pathTraversal.size(), ptPenalty));
+            for (PathTraversalFinding f : pathTraversal) {
+                issues.add(achado("PATH_TRAVERSAL", f.getSeverity(), f.getParameter()));
+            }
         }
 
         // SSRF penalty — CRITICAL: -15 pts per finding, cap -20
@@ -512,18 +515,24 @@ public class ScoreService {
             int ssrfPenalty = Math.min(ssrfFindings.size() * 15, 20);
             score -= ssrfPenalty;
             notes.add(catalog.note("SSRF", ssrfFindings.size(), ssrfPenalty));
+            for (SsrfFinding f : ssrfFindings) {
+                issues.add(achado("SSRF", f.getSeverity(), f.getParameter()));
+            }
         }
 
         // Host Header Injection penalty — só vetores exploráveis (HIGH/CRITICAL =
         // Location/Set-Cookie). Reflexão só-no-body é LOW (informativa) e não penaliza.
         if (hostHeaderFindings != null && !hostHeaderFindings.isEmpty()) {
-            long exploitable = hostHeaderFindings.stream()
+            List<HostHeaderFinding> exploitable = hostHeaderFindings.stream()
                     .filter(h -> "HIGH".equals(h.getSeverity()) || "CRITICAL".equals(h.getSeverity()))
-                    .count();
-            if (exploitable > 0) {
-                int hhPenalty = (int) Math.min(exploitable * 10, 15);
+                    .toList();
+            if (!exploitable.isEmpty()) {
+                int hhPenalty = Math.min(exploitable.size() * 10, 15);
                 score -= hhPenalty;
-                notes.add(catalog.note("HOST_HEADER", exploitable, hhPenalty));
+                notes.add(catalog.note("HOST_HEADER", exploitable.size(), hhPenalty));
+                for (HostHeaderFinding f : exploitable) {
+                    issues.add(achado("HOST_HEADER", f.getSeverity(), f.getInjectedHeader()));
+                }
             }
         }
 
@@ -536,6 +545,18 @@ public class ScoreService {
             int smPenalty = (int) Math.min(highCount * 8, 15) + (int) Math.min(mediumCount * 4, 8);
             score -= smPenalty;
             notes.add(catalog.note("SOURCE_MAP", sourceMapFindings.size(), smPenalty));
+            for (SourceMapFinding f : sourceMapFindings) {
+                if (jaListadoComoArquivoSensivel(f, sensitiveFiles)) continue;
+                // O ID é o tipo do achado. Os dois tipos de source map dividem o texto.
+                String chave = f.getType().startsWith("SOURCE_MAP") ? "SOURCE_MAP" : f.getType();
+                issues.add(new SecurityIssue(
+                        f.getType(),
+                        catalog.title(chave, f.getUrl()),
+                        f.getSeverity(),
+                        catalog.impact(chave),
+                        catalog.recommendation(chave)
+                ));
+            }
         }
 
         // CRLF Injection penalty — HIGH: -12 pts per finding, cap -18
@@ -543,6 +564,9 @@ public class ScoreService {
             int crlfPenalty = Math.min(crlfFindings.size() * 12, 18);
             score -= crlfPenalty;
             notes.add(catalog.note("CRLF", crlfFindings.size(), crlfPenalty));
+            for (CrlfFinding f : crlfFindings) {
+                issues.add(achado("CRLF", f.getSeverity(), f.getParameter()));
+            }
         }
 
         // JWT Security penalty
@@ -656,6 +680,20 @@ public class ScoreService {
         }
 
         return new ScoreResult(score, risk, notes, issues);
+    }
+
+    /**
+     * O módulo de source map e o de arquivos sensíveis testam alguns caminhos em comum
+     * (/.env, /actuator/env, /phpinfo.php). O endereço entra na lista uma vez só, a não
+     * ser que o source map o julgue mais grave: aí ele precisa entrar, por causa do piso
+     * de risco.
+     */
+    private static boolean jaListadoComoArquivoSensivel(SourceMapFinding f, List<SensitiveFileFinding> arquivos) {
+        if (arquivos == null) return false;
+        return arquivos.stream()
+                .filter(a -> "EXPOSED".equals(a.getExposure()) && f.getUrl().endsWith(a.getPath()))
+                .anyMatch(a -> !"HIGH".equals(f.getSeverity())
+                        || "HIGH".equals(a.getSeverity()) || "CRITICAL".equals(a.getSeverity()));
     }
 
     /** Rebaixa a severidade em um tier (CRITICAL→HIGH→MEDIUM→LOW). */

@@ -3,8 +3,13 @@ package com.joao.cyberaudit.service;
 import com.joao.cyberaudit.exception.EmailDeliveryException;
 import com.joao.cyberaudit.model.Feedback;
 import com.joao.cyberaudit.model.ScanResult;
+import com.joao.cyberaudit.model.SecurityIssue;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
 
 @Service
 public class EmailService {
@@ -80,7 +85,7 @@ public class EmailService {
 
             StringBuilder findings = new StringBuilder();
             if (result.getScore() != null && result.getScore().getIssues() != null) {
-                result.getScore().getIssues().stream()
+                maisGravesPrimeiro(result.getScore().getIssues())
                         .filter(i -> "CRITICAL".equals(i.getSeverity()) || "HIGH".equals(i.getSeverity()))
                         .limit(5)
                         .forEach(issue -> {
@@ -401,6 +406,13 @@ public class EmailService {
         }
     }
 
+    /** O e-mail mostra só cinco achados: sem ordenar, um crítico no fim da lista não aparecia. */
+    private static Stream<SecurityIssue> maisGravesPrimeiro(List<SecurityIssue> issues) {
+        List<String> ordem = List.of("LOW", "MEDIUM", "HIGH", "CRITICAL");
+        return issues.stream().sorted(Comparator.comparingInt(
+                (SecurityIssue i) -> i.getSeverity() == null ? -1 : ordem.indexOf(i.getSeverity())).reversed());
+    }
+
     // ── HTML Template ─────────────────────────────────────────────────────────
 
     private String buildHtml(String name, String host, int score, String risk,
@@ -410,7 +422,7 @@ public class EmailService {
 
         StringBuilder findings = new StringBuilder();
         if (scoreResult != null && scoreResult.getIssues() != null) {
-            scoreResult.getIssues().stream().limit(5).forEach(issue -> {
+            maisGravesPrimeiro(scoreResult.getIssues()).limit(5).forEach(issue -> {
                 String sev      = issue.getSeverity() != null ? issue.getSeverity() : "INFO";
                 String sevColor = switch (sev.toUpperCase()) {
                     case "CRITICAL" -> "#ff4040";
