@@ -7,6 +7,8 @@ import com.joao.cyberaudit.exception.OwnershipNotVerifiedException;
 import com.joao.cyberaudit.exception.ScanCapacityException;
 import com.joao.cyberaudit.exception.TargetUnreachableException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -18,9 +20,17 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    /**
+     * O tipo vai explícito porque sem ele o Spring negocia pelo Accept: quem pedia um PDF
+     * (`Accept: application/pdf`) e era recusado recebia 406 no lugar do motivo.
+     */
+    static ResponseEntity.BodyBuilder json(HttpStatusCode status) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
+    }
+
     @ExceptionHandler(DomainBlockedException.class)
     public ResponseEntity<Map<String, Object>> handleBlocked(DomainBlockedException ex) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+        return json(HttpStatus.FORBIDDEN).body(Map.of(
                 "error",     "DOMAIN_BLOCKED",
                 "message",   ex.getMessage(),
                 "timestamp", LocalDateTime.now().toString()
@@ -30,7 +40,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OwnershipNotVerifiedException.class)
     public ResponseEntity<Map<String, Object>> handleOwnership(
             OwnershipNotVerifiedException ex) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+        return json(HttpStatus.FORBIDDEN).body(Map.of(
                 "error",     "OWNERSHIP_REQUIRED",
                 "message",   ex.getMessage(),
                 "timestamp", LocalDateTime.now().toString()
@@ -47,7 +57,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DomainOwnershipRequiredException.class)
     public ResponseEntity<Map<String, Object>> handleDomainOwnership(
             DomainOwnershipRequiredException ex) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+        return json(HttpStatus.FORBIDDEN).body(Map.of(
                 "error",     "ACCOUNT_DOMAIN_NOT_VERIFIED",
                 "message",   ex.getMessage(),
                 "host",      ex.getHost(),
@@ -57,7 +67,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(GuestDailyLimitException.class)
     public ResponseEntity<Map<String, Object>> handleGuestLimit(GuestDailyLimitException ex) {
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+        return json(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
                 "error",          "DAILY_LIMIT_REACHED",
                 "message",        "Limite de " + ex.getDailyLimit() + " scans diários atingido.",
                 "remainingScans", 0,
@@ -68,7 +78,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ScanCapacityException.class)
     public ResponseEntity<Map<String, Object>> handleCapacity(ScanCapacityException ex) {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+        return json(HttpStatus.SERVICE_UNAVAILABLE)
                 .header("Retry-After", "30")
                 .body(Map.of(
                         "error",     "SCAN_CAPACITY",
@@ -86,7 +96,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleEmailDelivery(
             com.joao.cyberaudit.exception.EmailDeliveryException ex) {
         System.err.println("[EmailDelivery] " + ex.getMessage());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+        return json(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
                 "error",     "EMAIL_DELIVERY_FAILED",
                 "message",   "Não foi possível enviar o código por e-mail. "
                            + "Use o app autenticador, se estiver configurado, "
@@ -98,7 +108,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> handleResponseStatus(
             ResponseStatusException ex) {
-        return ResponseEntity.status(ex.getStatusCode()).body(Map.of(
+        return json(ex.getStatusCode()).body(Map.of(
                 "error",   ex.getStatusCode().toString(),
                 "message", ex.getReason() != null ? ex.getReason() : "Erro interno"
         ));
@@ -111,7 +121,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(TargetUnreachableException.class)
     public ResponseEntity<Map<String, Object>> handleTargetUnreachable(TargetUnreachableException ex) {
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(Map.of(
+        return json(HttpStatus.UNPROCESSABLE_ENTITY).body(Map.of(
                 "error",     ex.getCodigo(),
                 "message",   ex.getMessage(),
                 "host",      ex.getHost(),
@@ -121,7 +131,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(java.net.UnknownHostException.class)
     public ResponseEntity<Map<String, Object>> handleUnknownHost(java.net.UnknownHostException ex) {
-        return ResponseEntity.badRequest().body(Map.of(
+        return json(HttpStatus.BAD_REQUEST).body(Map.of(
                 "error",   "UNKNOWN_HOST",
                 "message", "Domínio não encontrado: " + ex.getMessage()
         ));
@@ -129,7 +139,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(java.net.ConnectException.class)
     public ResponseEntity<Map<String, Object>> handleConnectException(java.net.ConnectException ex) {
-        return ResponseEntity.badRequest().body(Map.of(
+        return json(HttpStatus.BAD_REQUEST).body(Map.of(
                 "error",   "CONNECTION_FAILED",
                 "message", "Não foi possível conectar ao host: " + ex.getMessage()
         ));
@@ -137,7 +147,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(java.net.SocketTimeoutException.class)
     public ResponseEntity<Map<String, Object>> handleTimeout(java.net.SocketTimeoutException ex) {
-        return ResponseEntity.badRequest().body(Map.of(
+        return json(HttpStatus.BAD_REQUEST).body(Map.of(
                 "error",   "CONNECTION_TIMEOUT",
                 "message", "Tempo de conexão esgotado. O host pode estar offline ou inacessível."
         ));

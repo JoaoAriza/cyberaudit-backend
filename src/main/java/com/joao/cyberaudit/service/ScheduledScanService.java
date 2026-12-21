@@ -75,7 +75,8 @@ public class ScheduledScanService {
             planLimitService.checkEmailNotify(user, hostNovo);
         }
 
-        Frequency freq = Frequency.valueOf(req.getFrequency().toUpperCase());
+        Frequency freq = frequenciaDe(req.getFrequency());
+        int hora = Math.max(0, Math.min(23, req.getPreferredHour()));
 
         // Fuso de quem cria, congelado no agendamento: a hora escolhida é a hora
         // dele, e continua sendo mesmo que ele mude de fuso depois.
@@ -85,8 +86,8 @@ public class ScheduledScanService {
                 .host(hostNovo)
                 .active(req.isActive())
                 .frequency(freq)
-                .preferredHour(Math.max(0, Math.min(23, req.getPreferredHour())))
-                .nextRun(calcNextRun(freq, req.getPreferredHour(), zona))
+                .preferredHour(hora)
+                .nextRun(calcNextRun(freq, hora, zona))
                 .enabled(true)
                 .notifyEmail(req.isNotifyEmail())
                 // Capturado aqui porque a execução roda fora de requisição.
@@ -206,10 +207,19 @@ public class ScheduledScanService {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    private static Frequency frequenciaDe(String pedida) {
+        for (Frequency f : Frequency.values()) {
+            if (f.name().equalsIgnoreCase(pedida)) return f;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Frequência inválida. Use DAILY ou WEEKLY.");
+    }
+
     private ScheduledScan getOwned(UUID id, AppUser user) {
         return repo.findById(id)
                 .filter(s -> s.getUser().getId().equals(user.getId()))
-                .orElseThrow(() -> new RuntimeException("Agendamento não encontrado"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Agendamento não encontrado."));
     }
 
     /**

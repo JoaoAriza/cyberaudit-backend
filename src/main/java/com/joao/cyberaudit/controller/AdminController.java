@@ -267,8 +267,8 @@ public class AdminController {
             reportScope = ExecutivePdfReportService.ReportScope.DOMAINS;
         }
 
-        LocalDate dateFrom = from != null ? LocalDate.parse(from) : null;
-        LocalDate dateTo   = to   != null ? LocalDate.parse(to)   : null;
+        LocalDate dateFrom = from != null ? UserTimeZoneService.diaDe(from) : null;
+        LocalDate dateTo   = to   != null ? UserTimeZoneService.diaDe(to)   : null;
 
         List<Domain> domains = domainRepository.findByAccountOrderByCreatedAtDesc(account);
         byte[] pdfBytes = pdfReportService.generate(account, domains, reportScope, dateFrom, dateTo,

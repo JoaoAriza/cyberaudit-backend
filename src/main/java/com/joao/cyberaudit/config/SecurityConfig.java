@@ -5,6 +5,7 @@ import com.joao.cyberaudit.security.JwtAuthFilter;
 import com.joao.cyberaudit.security.JwtUtil;
 import com.joao.cyberaudit.security.UserDetailsServiceImpl;
 import com.joao.cyberaudit.service.ApiKeyService;
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -70,6 +71,13 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+
+                        // ── Despacho interno para /error (BUG-28) ──────────────────
+                        // Só o despacho que o servidor faz depois de um erro. O pedido
+                        // original já passou pelas regras abaixo, e este não carrega a
+                        // sessão: exigir login aqui trocava qualquer erro por um 401.
+                        // GET /error direto continua fechado.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 
                         // ── Públicos sem auth ──────────────────────────────────────
                         .requestMatchers("/auth/**").permitAll()
@@ -143,7 +151,7 @@ public class SecurityConfig {
      * do boot funcionar e só esse.
      *
      * Quem está autenticado e não tem o papel continua recebendo 403, pelo
-     * AccessDeniedHandler padrão.
+     * AccessDeniedHandler padrão. O corpo sai do ApiErrorController.
      */
     @Bean
     public AuthenticationEntryPoint restAuthenticationEntryPoint() {

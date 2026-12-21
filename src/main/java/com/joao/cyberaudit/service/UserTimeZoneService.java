@@ -13,6 +13,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 
 /**
@@ -116,6 +117,16 @@ public class UserTimeZoneService {
     }
 
     // ── Corte de dia ─────────────────────────────────────────────────────────
+
+    /** Data de um filtro, no formato da URL (AAAA-MM-DD). Texto que não é data dá 400. */
+    public static LocalDate diaDe(String texto) {
+        try {
+            return LocalDate.parse(texto);
+        } catch (DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Data inválida. Use o formato AAAA-MM-DD.");
+        }
+    }
 
     /**
      * Início do dia civil do usuário, convertido para UTC.

@@ -80,8 +80,8 @@ public class HistoryController {
 
         List<ScanSummary> scans;
         if (from != null && to != null) {
-            LocalDate fromDate = LocalDate.parse(from);
-            LocalDate toDate   = LocalDate.parse(to);
+            LocalDate fromDate = UserTimeZoneService.diaDe(from);
+            LocalDate toDate   = UserTimeZoneService.diaDe(to);
             scans = historyService.findByHostBetween(
                     account,
                     host,

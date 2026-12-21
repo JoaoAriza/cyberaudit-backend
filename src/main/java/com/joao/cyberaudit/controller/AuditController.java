@@ -14,7 +14,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -66,15 +65,18 @@ public class AuditController {
             ));
         }
 
+        if (page < 0 || size < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Página inválida.");
+        }
         Pageable pageable = PageRequest.of(page, Math.min(size, 200));
 
         Page<com.joao.cyberaudit.model.AuditLog> result;
         if (from != null || to != null) {
             LocalDateTime dtFrom = from != null
-                    ? UserTimeZoneService.inicioDoDia(LocalDate.parse(from), userTimeZone.zonaDe(caller))
+                    ? UserTimeZoneService.inicioDoDia(UserTimeZoneService.diaDe(from), userTimeZone.zonaDe(caller))
                     : LocalDateTime.MIN;
             LocalDateTime dtTo = to != null
-                    ? UserTimeZoneService.fimDoDia(LocalDate.parse(to), userTimeZone.zonaDe(caller))
+                    ? UserTimeZoneService.fimDoDia(UserTimeZoneService.diaDe(to), userTimeZone.zonaDe(caller))
                     : LocalDateTime.MAX;
             result = auditLogRepository
                     .findByAccountIdAndTimestampBetweenOrderByTimestampDesc(
