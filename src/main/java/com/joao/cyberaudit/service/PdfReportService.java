@@ -91,7 +91,7 @@ public class PdfReportService {
         return generatePdf(r, ignored, null, UserTimeZoneService.PADRAO);
     }
 
-    /** Gera PDF com branding da conta, se configurado. */
+    /** Gera PDF com branding da conta Empresa, se configurado. */
     public byte[] generatePdf(ScanResult r, String ignored, Account account) {
         return generatePdf(r, ignored, account, UserTimeZoneService.PADRAO);
     }
@@ -105,7 +105,9 @@ public class PdfReportService {
             brandName      = "CYBERAUDIT";
             brandLogoBytes = null;
 
-            if (account != null) {
+            // A marca é de conta Empresa. Conta individual pode ter uma gravada de antes
+            // do BUG-29, e ela não vale mais: sai o cabeçalho padrão.
+            if (account != null && account.getType() == AccountType.COMPANY) {
                 if (account.getBrandColor() != null)
                     brandAccent = hexToRgb(account.getBrandColor());
                 if (account.getBrandReportName() != null

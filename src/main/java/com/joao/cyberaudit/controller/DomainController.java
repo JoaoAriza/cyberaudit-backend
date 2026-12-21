@@ -79,7 +79,7 @@ public class DomainController {
 
     /**
      * Enumera subdomínios via Certificate Transparency + DNS probe.
-     * Requer: domínio verificado + conta EMPRESA (ou OWNER/ADMIN).
+     * Requer: domínio verificado + conta EMPRESA.
      * Pode demorar 20-60s dependendo da quantidade de subdomínios.
      */
     @PostMapping("/{id}/enumerate")

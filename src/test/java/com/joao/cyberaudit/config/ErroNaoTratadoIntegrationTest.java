@@ -11,7 +11,7 @@ import com.joao.cyberaudit.repository.AccountRepository;
 import com.joao.cyberaudit.repository.AppUserRepository;
 import com.joao.cyberaudit.security.JwtUtil;
 import com.joao.cyberaudit.security.UserDetailsServiceImpl;
-import com.joao.cyberaudit.service.ScheduledScanService;
+import com.joao.cyberaudit.service.DomainService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,7 +55,11 @@ class ErroNaoTratadoIntegrationTest {
     @Autowired private AppUserRepository userRepository;
     @Autowired private AccountRepository accountRepository;
     @MockitoSpyBean private UserDetailsServiceImpl userDetailsService;
-    @MockitoSpyBean private ScheduledScanService scheduledScanService;
+    /**
+     * Um serviço sem tarefa agendada, de propósito. O ScheduledScanService tem uma que roda
+     * na partida: se ela o usa enquanto o teste o simula, o Mockito perde a simulação.
+     */
+    @MockitoSpyBean private DomainService domainService;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -167,9 +171,9 @@ class ErroNaoTratadoIntegrationTest {
     @Test
     @DisplayName("exceção inesperada: 500 neutro, no idioma de quem pediu, sem o detalhe interno")
     void erroInesperadoNaoVazaDetalhe() throws Exception {
-        doThrow(new IllegalStateException("detalhe-interno")).when(scheduledScanService).listByUser(any());
+        doThrow(new IllegalStateException("detalhe-interno")).when(domainService).list(any());
 
-        HttpResponse<String> r = pede("GET", "/scheduled-scans", sessao(Role.OWNER), null,
+        HttpResponse<String> r = pede("GET", "/domains", sessao(Role.OWNER), null,
                 "Accept-Language", "en", "Origin", "http://localhost:5173");
 
         assertEquals(500, r.statusCode());

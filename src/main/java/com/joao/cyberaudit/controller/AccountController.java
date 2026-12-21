@@ -27,7 +27,7 @@ public class AccountController {
 
     /**
      * Retorna as configurações de branding da conta.
-     * Acessível a qualquer membro autenticado da conta.
+     * Só conta Empresa. Acessível a qualquer membro dela.
      */
     @GetMapping("/branding")
     public BrandingDto getBranding(@AuthenticationPrincipal AppUser user) {
@@ -39,7 +39,7 @@ public class AccountController {
 
     /**
      * Salva as configurações de branding.
-     * Restrito a OWNER e ADMIN.
+     * Só conta Empresa, e nela só OWNER e ADMIN.
      *
      * Body: { brandLogoBase64, brandColor, brandReportName }
      * Qualquer campo pode ser null para limpar.
@@ -87,9 +87,12 @@ public class AccountController {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    /**
+     * Quem decide é o tipo da conta, nunca o papel (BUG-29, cyberaudit-qa): todo cadastro
+     * sai OWNER da própria conta, então liberar por papel liberava para todo mundo.
+     */
     private void checkCompany(AppUser user) {
-        if (user.getAccount().getType() != AccountType.COMPANY
-                && !isOwnerOrAdmin(user)) {
+        if (user.getAccount().getType() != AccountType.COMPANY) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Branding disponível apenas para contas Empresa.");
         }

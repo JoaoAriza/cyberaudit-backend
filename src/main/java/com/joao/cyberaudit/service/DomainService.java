@@ -5,7 +5,6 @@ import com.joao.cyberaudit.dto.SubdomainInfo;
 import com.joao.cyberaudit.model.AccountType;
 import com.joao.cyberaudit.model.AppUser;
 import com.joao.cyberaudit.model.Domain;
-import com.joao.cyberaudit.model.Role;
 import com.joao.cyberaudit.repository.DomainRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -97,10 +96,8 @@ public class DomainService {
     public List<SubdomainInfo> enumerate(UUID domainId, AppUser user) {
         requireAccount(user);
 
-        // Apenas COMPANY ou OWNER/ADMIN
-        boolean isAdmin = user.getRole() == Role.OWNER || user.getRole() == Role.ADMIN;
-        boolean isCompany = user.getAccount().getType() == AccountType.COMPANY;
-        if (!isAdmin && !isCompany) {
+        // O papel não conta: todo cadastro sai OWNER da própria conta (BUG-29).
+        if (user.getAccount().getType() != AccountType.COMPANY) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Enumeração de subdomínios está disponível apenas para contas Empresa.");
         }
