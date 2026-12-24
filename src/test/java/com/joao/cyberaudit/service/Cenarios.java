@@ -102,6 +102,49 @@ class Cenarios {
                 .build();
     }
 
+    /** O cenario rico mais todas as secoes que ele nao preenche: o laudo inteiro, sem nada de fora. */
+    static ScanResult comTodasAsSecoes() {
+        return comTodasAsSecoes("");
+    }
+
+    /** @param sufixo vai no fim de todo texto que vem do alvo, para provar que ele nao derruba o PDF. */
+    static ScanResult comTodasAsSecoes(String sufixo) {
+        String x = sufixo;
+        return completo().toBuilder()
+                .headers(new LinkedHashMap<>(Map.of("content-security-policy", "default-src self" + x)))
+                .relatedHostHeaders(List.of(RelatedHostHeaders.builder().host("app.exemplo.test" + x).reachable(true)
+                        .headers(Map.of("x-frame-options", "ausente" + x)).missingCount(1).build()))
+                .techFingerprint(TechFingerprintResult.builder().webServer("nginx" + x).cms("WordPress" + x)
+                        .libraries(List.of("jQuery" + x)).detectedVersions(Map.of("PHP", "8.3.1" + x)).build())
+                .dnsSecurityResult(DnsSecurityResult.builder().spfPolicy("~all").spfRecord("v=spf1 ~all" + x)
+                        .dmarcPolicy("none").dmarcRecord("v=DMARC1; p=none" + x).dkimSelector("google" + x)
+                        .caaRecord("0 issue letsencrypt.org" + x).mxRecords(List.of("mx.exemplo.test" + x))
+                        .emailSpoofingRisk("HIGH").summary("DMARC sem efeito." + x).build())
+                .certTransparency(CertTransparencyResult.builder().totalCertificates(2).uniqueSubdomains(1)
+                        .mostRecentIssuance("2026-12-01").oldestIssuance("2024-01-01")
+                        .issuers(List.of("Let's Encrypt" + x)).discoveredSubdomains(List.of("dev.exemplo.test" + x)).build())
+                .inputSurfaceDetected(true).xssProbePerformed(true).reflectedXssSuspected(true)
+                .corsResult(new CorsResult(true, "https://evil.test" + x, false, true, true, true, "CORS reflection" + x))
+                .crlfFindings(List.of(CrlfFinding.builder().parameter("q" + x).payload("%0d%0aX: 1" + x)
+                        .injectionType("HEADER_INJECTION").evidence("X: 1" + x).severity("HIGH").build()))
+                .sourceMapFindings(List.of(SourceMapFinding.builder().type("SOURCE_MAP").url("/app.js.map" + x)
+                        .evidence("sources: 12" + x).severity("MEDIUM").build()))
+                .hostHeaderFindings(List.of(HostHeaderFinding.builder().injectedHeader("X-Forwarded-Host")
+                        .injectedValue("evil.test" + x).reflectionPoint("LOCATION")
+                        .evidence("Location: http://evil.test/" + x).severity("HIGH").build()))
+                .ssrfFindings(List.of(SsrfFinding.builder().parameter("url" + x).payload("http://169.254.169.254/" + x)
+                        .indicator("AWS_METADATA").evidence("security-credentials/" + x).severity("CRITICAL").build()))
+                .pathTraversal(List.of(PathTraversalFinding.builder().parameter("file" + x).payload("../../etc/passwd" + x)
+                        .target("/etc/passwd").evidence("root:x:0:0" + x).severity("CRITICAL").build()))
+                .jwtSecurity(List.of(JwtSecurityFinding.builder().source("cookie: sessao" + x).algorithm("none" + x)
+                        .issues(List.of("Algoritmo none" + x)).severity("CRITICAL").build()))
+                .graphQlIntrospection(List.of(GraphQlIntrospectionFinding.builder().endpoint("/graphql" + x)
+                        .introspectionEnabled(true).typeCount(12).severity("MEDIUM").evidence("__schema" + x).build()))
+                .apiDocsExposure(List.of(ApiDocsExposureFinding.builder().path("/v3/api-docs" + x).type("OPENAPI")
+                        .severity("MEDIUM").evidence("openapi 3.0.1" + x).description("Documentacao exposta." + x).build()))
+                .build();
+    }
+
     private static SecurityIssue issue(String sev, String t, String imp, String fix) {
         SecurityIssue i = new SecurityIssue();
         i.setSeverity(sev); i.setTitle(t); i.setImpact(imp); i.setRecommendation(fix);

@@ -186,10 +186,7 @@ public class PdfReportService {
         if (r.isActiveMode() && (r.isInputSurfaceDetected() || r.isDbErrorLeakageSuspected() || r.isReflectedXssSuspected()))
             activeSection(r);
         // 15. CORS
-        if (r.getCorsResult() != null && r.getCorsResult().isTested()
-                && (r.getCorsResult().isWildcardOrigin() || r.getCorsResult().isReflectsOrigin()
-                    || r.getCorsResult().isCredentialsAllowed()))
-            corsSection(r);
+        if (r.getCorsResult() != null && r.getCorsResult().temProblema()) corsSection(r);
         // 13a. CRLF Injection
         if (r.getCrlfFindings() != null && !r.getCrlfFindings().isEmpty()) crlfSection(r);
         // 13b. Source Map / Debug Exposure
@@ -1197,7 +1194,7 @@ public class PdfReportService {
         cs.setNonStrokingColor(new PDColor(col, PDDeviceRGB.INSTANCE));
         cs.setFont(f, sz);
         cs.newLineAtOffset(x, y);
-        cs.showText(clip(str, 110));
+        cs.showText(clip(PdfTexto.paraFonte(str, f), 110));
         cs.endText();
     }
 
@@ -1243,7 +1240,7 @@ public class PdfReportService {
 
     private float sw(String str, PDType1Font f, float sz) {
         if (str == null || str.isBlank()) return 0;
-        try { return f.getStringWidth(str) / 1000f * sz; }
+        try { return f.getStringWidth(PdfTexto.paraFonte(str, f)) / 1000f * sz; }
         catch (IOException e) { return str.length() * sz * 0.5f; }
     }
 
@@ -1255,7 +1252,7 @@ public class PdfReportService {
 
     private String s(String text) {
         if (text == null) return "";
-        return text.replace("\r", "").replace("\t", "  ")
+        return PdfTexto.legivel(text).replace("\r", "").replace("\t", "  ")
                 .replace("ã","a").replace("â","a").replace("á","a").replace("à","a")
                 .replace("ê","e").replace("é","e").replace("è","e")
                 .replace("í","i").replace("î","i")

@@ -50,18 +50,17 @@ public class CorsAnalyzerService {
                 .getOrDefault("access-control-allow-origin", "")
                 .equalsIgnoreCase("null");
 
-        boolean temProblema = reflects || (wildcard && credentials) || nullAccepted;
-        if (semResposta != null && !temProblema) {
-            return new CorsResult(false, "NOT_TESTED", false, false, false, false,
-                    catalog.desc("CORS_PROBE_FALHOU", semResposta.getMessage()));
-        }
-
-        return new CorsResult(
+        CorsResult resultado = new CorsResult(
                 true,
                 acao.isBlank() ? "NOT_SET" : acao,
                 wildcard, reflects, credentials, nullAccepted,
                 buildMessage(wildcard, reflects, credentials, nullAccepted, acao)
         );
+        if (semResposta != null && !resultado.temProblema()) {
+            return new CorsResult(false, "NOT_TESTED", false, false, false, false,
+                    catalog.desc("CORS_PROBE_FALHOU", semResposta.getMessage()));
+        }
+        return resultado;
     }
 
     /**
@@ -80,6 +79,8 @@ public class CorsAnalyzerService {
             return catalog.desc("CORS_WILDCARD_CREDENTIALS");
         if (nullAccepted)
             return catalog.desc("CORS_NULL_ORIGIN");
+        if (wildcard)
+            return catalog.desc("CORS_ABERTO_SEM_CREDENCIAIS");
         if (acao.isBlank() || "NOT_SET".equals(acao))
             return catalog.desc("CORS_AUSENTE");
         return catalog.desc("CORS_ORIGEM_ESPECIFICA", acao);

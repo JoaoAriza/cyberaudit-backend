@@ -101,7 +101,7 @@ class PdfReportLayoutTest {
     }
 
     private byte[] laudo() throws Exception {
-        return new PdfReportService().generatePdf(Cenarios.completo(), "");
+        return new PdfReportService().generatePdf(Cenarios.comTodasAsSecoes(), "");
     }
 
     private byte[] executivo() {

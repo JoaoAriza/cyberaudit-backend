@@ -105,9 +105,7 @@ public class ReportService {
         // ── CORS ──────────────────────────────────────────
         if (r.getCorsResult() != null && r.getCorsResult().isTested()) {
             CorsResult c = r.getCorsResult();
-            boolean corsIssue = c.isWildcardOrigin() || c.isReflectsOrigin()
-                    || c.isCredentialsAllowed() || c.isNullOriginAccepted();
-            if (corsIssue) {
+            if (c.temProblema()) {
                 s.append("== CORS Analysis ==\n");
                 s.append("ACAO value:      ").append(c.getAllowOriginValue()).append("\n");
                 s.append("Wildcard origin: ").append(c.isWildcardOrigin()).append("\n");

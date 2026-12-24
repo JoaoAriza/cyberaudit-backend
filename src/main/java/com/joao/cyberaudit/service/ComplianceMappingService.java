@@ -201,7 +201,7 @@ public class ComplianceMappingService {
                     findings.add(achado("OPEN_PORTS", String.join(", ", ports)));
             }
             CorsResult cors = r.getCorsResult();
-            if (cors != null && (cors.isWildcardOrigin() || cors.isReflectsOrigin()))
+            if (cors != null && cors.temProblema())
                 findings.add(achado("CORS"));
             items.add(item("A.8.20", "ISO_8_20", findings));
         }

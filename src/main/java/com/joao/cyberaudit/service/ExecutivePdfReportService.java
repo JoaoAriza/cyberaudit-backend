@@ -549,7 +549,7 @@ public class ExecutivePdfReportService {
     private void gap(float h) { cy -= h; }
 
     private float textWidth(String text, PDType1Font font, float size) {
-        try { return font.getStringWidth(text) / 1000f * size; }
+        try { return font.getStringWidth(PdfTexto.paraFonte(sanitize(text), font)) / 1000f * size; }
         catch (Exception e) { return text.length() * size * 0.5f; }
     }
 
@@ -604,7 +604,7 @@ public class ExecutivePdfReportService {
         cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2]);
         cs.setFont(font, size);
         cs.newLineAtOffset(x, y);
-        cs.showText(sanitize(text));
+        cs.showText(PdfTexto.paraFonte(sanitize(text), font));
         cs.endText();
     }
 

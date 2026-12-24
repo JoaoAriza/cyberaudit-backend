@@ -54,7 +54,7 @@ class ModuloTextoI18nTest {
 
     private static final List<String> CHAVES = List.of(
             "desc.CORS_REFLECTION_CREDENTIALS", "desc.CORS_REFLECTION",
-            "desc.CORS_WILDCARD_CREDENTIALS", "desc.CORS_NULL_ORIGIN",
+            "desc.CORS_WILDCARD_CREDENTIALS", "desc.CORS_NULL_ORIGIN", "desc.CORS_ABERTO_SEM_CREDENCIAIS",
             "desc.CORS_AUSENTE", "desc.CORS_ORIGEM_ESPECIFICA", "desc.CORS_PROBE_FALHOU",
             "evidence.COOKIE_SEM_SECURE", "evidence.COOKIE_SEM_HTTPONLY",
             "evidence.COOKIE_SEM_SAMESITE", "evidence.COOKIE_SAMESITE_NONE_SEM_SECURE",
