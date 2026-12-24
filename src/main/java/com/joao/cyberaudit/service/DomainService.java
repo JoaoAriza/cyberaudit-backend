@@ -36,7 +36,8 @@ public class DomainService {
         requireAccount(user);
         return domainRepository.findByAccountOrderByCreatedAtDesc(user.getAccount())
                 .stream()
-                .map(d -> DomainDto.from(d, domainProtectionService.generateVerificationToken(d.getHost())))
+                .map(d -> DomainDto.from(d,
+                        domainProtectionService.generateVerificationToken(d.getHost(), user.getAccount())))
                 .toList();
     }
 
@@ -61,7 +62,8 @@ public class DomainService {
                 .build();
 
         Domain saved = domainRepository.save(domain);
-        return DomainDto.from(saved, domainProtectionService.generateVerificationToken(host));
+        return DomainDto.from(saved,
+                domainProtectionService.generateVerificationToken(host, user.getAccount()));
     }
 
     // ── Remoção ───────────────────────────────────────────────────────────────
@@ -78,8 +80,9 @@ public class DomainService {
     public DomainDto verify(UUID domainId, AppUser user) {
         Domain domain = getOwned(domainId, user);
 
-        boolean ok = domainProtectionService.isOwnershipVerified(domain.getHost());
-        if (!ok) {
+        DomainProtectionService.Posse posse =
+                domainProtectionService.provaDePosse(domain.getHost(), user.getAccount());
+        if (posse == DomainProtectionService.Posse.NENHUMA) {
             throw new ResponseStatusException(HttpStatus.EXPECTATION_FAILED,
                     "Verificação falhou. Certifique-se de que o arquivo /.well-known/cyberaudit.txt "
                     + "está acessível com o token correto e tente novamente.");
@@ -87,8 +90,10 @@ public class DomainService {
 
         domain.setVerified(true);
         domain.setVerifiedAt(LocalDateTime.now());
+        // Provou com o código da conta: o antigo deixa de valer para este domínio.
+        if (posse == DomainProtectionService.Posse.CODIGO_DA_CONTA) domain.setAccountBoundToken(true);
         return DomainDto.from(domainRepository.save(domain),
-                domainProtectionService.generateVerificationToken(domain.getHost()));
+                domainProtectionService.generateVerificationToken(domain.getHost(), user.getAccount()));
     }
 
     // ── Enumeração de subdomínios (EMPRESA) ───────────────────────────────────

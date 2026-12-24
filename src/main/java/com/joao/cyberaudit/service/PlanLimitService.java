@@ -181,7 +181,7 @@ public class PlanLimitService {
     }
 
     /** Retorna o domínio pai (ex: "api.empresa.com.br" → "empresa.com.br"). */
-    private String parentDomain(String host) {
+    static String parentDomain(String host) {
         if (host == null) return "";
         int dot = host.indexOf('.');
         if (dot < 0 || dot == host.lastIndexOf('.')) return host; // já é raiz

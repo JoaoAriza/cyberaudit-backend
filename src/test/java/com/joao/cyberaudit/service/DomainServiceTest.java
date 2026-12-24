@@ -7,6 +7,7 @@ import com.joao.cyberaudit.model.AppUser;
 import com.joao.cyberaudit.model.Domain;
 import com.joao.cyberaudit.model.Role;
 import com.joao.cyberaudit.repository.DomainRepository;
+import com.joao.cyberaudit.service.DomainProtectionService.Posse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -60,7 +61,7 @@ class DomainServiceTest {
             d.setId(UUID.randomUUID());
             return d;
         });
-        when(protection.generateVerificationToken("meu-site.com")).thenReturn("cyberaudit-verify=abc123");
+        when(protection.generateVerificationToken("meu-site.com", account)).thenReturn("cyberaudit-verify=abc123");
 
         DomainDto dto = service.add("https://meu-site.com/", user);
 
@@ -90,8 +91,8 @@ class DomainServiceTest {
                 .verified(false).createdAt(LocalDateTime.now()).build();
         when(repo.findById(id)).thenReturn(Optional.of(domain));
         when(repo.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(protection.isOwnershipVerified("meu-site.com")).thenReturn(true);
-        when(protection.generateVerificationToken("meu-site.com")).thenReturn("cyberaudit-verify=abc123");
+        when(protection.provaDePosse("meu-site.com", account)).thenReturn(Posse.CODIGO_DA_CONTA);
+        when(protection.generateVerificationToken("meu-site.com", account)).thenReturn("cyberaudit-verify=abc123");
 
         DomainDto dto = service.verify(id, usuario(account));
 
@@ -107,7 +108,7 @@ class DomainServiceTest {
         Domain domain = Domain.builder().id(id).account(account).host("meu-site.com")
                 .verified(false).createdAt(LocalDateTime.now()).build();
         when(repo.findById(id)).thenReturn(Optional.of(domain));
-        when(protection.isOwnershipVerified("meu-site.com")).thenReturn(false);
+        when(protection.provaDePosse("meu-site.com", account)).thenReturn(Posse.NENHUMA);
 
         var erro = assertThrows(ResponseStatusException.class,
                 () -> service.verify(id, usuario(account)));

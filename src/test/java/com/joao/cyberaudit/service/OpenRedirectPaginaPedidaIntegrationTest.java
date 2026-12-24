@@ -69,7 +69,7 @@ class OpenRedirectPaginaPedidaIntegrationTest {
                 .thenReturn(new CVECorrelationService.Correlacao(List.of(), true));
         when(certTransparencyService.scan(anyString(), any()))
                 .thenReturn(CertTransparencyResult.builder().build());
-        when(domainProtectionService.isOwnershipVerified(anyString())).thenReturn(true);
+        when(domainProtectionService.isOwnershipVerified(anyString(), any())).thenReturn(true);
         when(scanHistoryService.findLastResult(anyString(), anyString(), anyBoolean(), any()))
                 .thenReturn(Optional.empty());
 

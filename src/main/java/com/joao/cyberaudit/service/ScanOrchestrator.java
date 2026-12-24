@@ -478,12 +478,12 @@ public class ScanOrchestrator {
                 // a quem se cadastrar, o que tornava a checagem opcional para todos.
                 boolean bypassOwnership = platformStaffService.isStaff(currentUser);
                 if (!bypassOwnership) {
-                    exigePosse(host, passiveResult, "Scan ativo não autorizado para este domínio. ");
+                    exigePosse(host, currentUser, passiveResult, "Scan ativo não autorizado para este domínio. ");
                     // Os módulos ativos rodam no host de chegada. Conferir só o pedido deixava
                     // quem provasse um domínio redirecioná-lo para o site de outra pessoa e
                     // atacar o site dela daqui (BUG-40).
                     if (!ScannerHttp.mesmoSite(host, analyzedHost)) {
-                        exigePosse(analyzedHost, passiveResult, "O endereço pedido redireciona para "
+                        exigePosse(analyzedHost, currentUser, passiveResult, "O endereço pedido redireciona para "
                                 + analyzedHost + ", que não tem a propriedade verificada. ");
                     }
                 }
@@ -828,8 +828,9 @@ public class ScanOrchestrator {
         }
     }
 
-    private void exigePosse(String host, ScanResult passiveResult, String motivo) {
-        if (domainProtectionService.isOwnershipVerified(host)) return;
+    private void exigePosse(String host, AppUser user, ScanResult passiveResult, String motivo) {
+        Account account = user != null ? user.getAccount() : null;
+        if (domainProtectionService.isOwnershipVerified(host, account)) return;
         throw new OwnershipNotVerifiedException(passiveResult, host,
                 motivo + "Apenas o proprietário verificado pode executar scans ativos. "
                         + "Acesse /scan/verify-token?host=" + host

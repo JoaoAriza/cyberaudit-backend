@@ -31,6 +31,13 @@ public class Domain {
 
     private LocalDateTime verifiedAt;
 
+    /**
+     * {@code true} quando a prova veio do código desta conta. {@code null} nos domínios
+     * verificados antes de o código depender da conta (BUG-42): só esses ainda aceitam o
+     * arquivo antigo. Sem NOT NULL de propósito: o ddl-auto cria a coluna com linhas na tabela.
+     */
+    private Boolean accountBoundToken;
+
     @Column(nullable = false)
     private LocalDateTime createdAt;
 }

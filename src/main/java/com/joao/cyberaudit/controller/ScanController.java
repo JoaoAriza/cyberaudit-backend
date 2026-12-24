@@ -177,7 +177,11 @@ public class ScanController {
     @GetMapping("/verify-token")
     public ResponseEntity<Map<String, String>> verifyToken(@RequestParam String host) {
         SsrfGuard.validateHost(host);
-        String token = domainProtectionService.generateVerificationToken(host);
+        AppUser user = getCurrentUser();
+        if (user == null || user.getAccount() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário sem conta associada.");
+        }
+        String token = domainProtectionService.generateVerificationToken(host, user.getAccount());
         return ResponseEntity.ok(Map.of(
                 "host",         host,
                 "token",        token,
@@ -187,16 +191,17 @@ public class ScanController {
     }
 
     /**
-     * Público (guests usam no OwnershipCard) e faz requisição de saída para o host
-     * informado: passa pelo SsrfGuard antes e consome rate-limit como qualquer
-     * endpoint que gera tráfego externo.
+     * Faz requisição de saída para o host informado: passa pelo SsrfGuard antes e consome
+     * rate-limit como qualquer endpoint que gera tráfego externo. A rota é pública, mas a
+     * prova é da conta (BUG-42): visitante recebe false, sem requisição.
      */
     @GetMapping("/verify-check")
     public ResponseEntity<Map<String, Object>> verifyCheck(@RequestParam String host,
                                                            HttpServletRequest request) {
-        scanLimits.checkRateLimit(request, getCurrentUser());
+        AppUser user = getCurrentUser();
+        scanLimits.checkRateLimit(request, user);
         SsrfGuard.validateHost(host);
-        boolean verified = domainProtectionService.isOwnershipVerified(host);
+        boolean verified = domainProtectionService.isOwnershipVerified(host, user != null ? user.getAccount() : null);
         return ResponseEntity.ok(Map.of(
                 "host",     host,
                 "verified", verified,

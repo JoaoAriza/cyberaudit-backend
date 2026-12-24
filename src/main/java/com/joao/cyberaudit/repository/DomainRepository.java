@@ -20,4 +20,7 @@ public interface DomainRepository extends JpaRepository<Domain, UUID> {
 
     /** Verifica se a conta possui um domínio verificado cujo host é exatamente o informado. */
     boolean existsByAccountAndHostAndVerifiedTrue(Account account, String host);
+
+    /** Domínios verificados antes de o código de posse depender da conta (BUG-42). */
+    List<Domain> findByAccountAndVerifiedTrueAndAccountBoundTokenIsNull(Account account);
 }

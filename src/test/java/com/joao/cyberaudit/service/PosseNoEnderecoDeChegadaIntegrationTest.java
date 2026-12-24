@@ -3,7 +3,12 @@ package com.joao.cyberaudit.service;
 import com.joao.cyberaudit.controller.GlobalExceptionHandler;
 import com.joao.cyberaudit.exception.DomainBlockedException;
 import com.joao.cyberaudit.exception.OwnershipNotVerifiedException;
+import com.joao.cyberaudit.model.Account;
+import com.joao.cyberaudit.model.AccountType;
+import com.joao.cyberaudit.model.AppUser;
 import com.joao.cyberaudit.model.CertTransparencyResult;
+import com.joao.cyberaudit.model.Plan;
+import com.joao.cyberaudit.model.Role;
 import com.joao.cyberaudit.model.SSLInfo;
 import com.joao.cyberaudit.model.ScanResult;
 import com.sun.net.httpserver.HttpExchange;
@@ -28,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,6 +46,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -139,20 +147,40 @@ class PosseNoEnderecoDeChegadaIntegrationTest {
     }
 
     private ScanResult scan(boolean ativo, String hostPedido, String chegaEm) throws UnknownHostException {
+        return scan(ativo, hostPedido, chegaEm, null);
+    }
+
+    private ScanResult scan(boolean ativo, String hostPedido, String chegaEm, AppUser user)
+            throws UnknownHostException {
         aponta(hostPedido);
         aponta(chegaEm);
         hostDeChegada = chegaEm;
         return orchestrator.execute(
-                "http://" + hostPedido + ":" + pedido.getAddress().getPort() + PAGINA, ativo, null, true);
+                "http://" + hostPedido + ":" + pedido.getAddress().getPort() + PAGINA, ativo, user, true);
     }
 
     private void posseProvadaEm(String... hosts) {
-        when(domainProtectionService.isOwnershipVerified(anyString()))
+        when(domainProtectionService.isOwnershipVerified(anyString(), any()))
                 .thenAnswer(chamada -> List.of(hosts).contains(chamada.<String>getArgument(0)));
     }
 
     private List<String> ataquesRecebidos() {
         return recebidos.stream().filter(p -> ATAQUES.stream().anyMatch(p::contains)).toList();
+    }
+
+    @Test
+    @DisplayName("a posse é conferida na conta de quem pediu, no endereço pedido e no de chegada (BUG-42)")
+    void confereNaContaDeQuemPediu() throws UnknownHostException {
+        Account conta = Account.builder().id(UUID.randomUUID()).type(AccountType.INDIVIDUAL).plan(Plan.PRO).build();
+        AppUser user  = AppUser.builder().id(UUID.randomUUID()).email("dono-posse@example.com").name("Dono")
+                .role(Role.OWNER).account(conta).build();
+        when(domainProtectionService.isOwnershipVerified(anyString(), same(conta))).thenReturn(true);
+
+        scan(true, "meusite.test", "app.meusite.test", user);
+
+        verify(domainProtectionService).isOwnershipVerified("meusite.test", conta);
+        verify(domainProtectionService).isOwnershipVerified("app.meusite.test", conta);
+        assertFalse(ataquesRecebidos().isEmpty());
     }
 
     // ── Outro domínio na chegada ─────────────────────────────────────────────
