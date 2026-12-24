@@ -55,6 +55,9 @@ public class PdfReportService {
     private static final float CIW = RX - LX;          // largura útil dentro da caixa
     private static final float VW  = RX - VX;          // largura de quebra dos valores
 
+    /** Palavra sem espaço maior que isto é cortada: uma URL de 6 mil letras tomaria páginas. */
+    private static final int MAX_PALAVRA = 600;
+
     // ── Color palette (R G B, range 0-1) ─────────────────────────────────────
     private static final float[] NAVY    = {0.05f, 0.08f, 0.12f};
     private static final float[] DARK    = {0.09f, 0.13f, 0.19f};
@@ -76,6 +79,7 @@ public class PdfReportService {
     private PDPageContentStream cs;
     private float cy;
     private int   pageNo;
+    private String tituloPendente;   // título de seção à espera do primeiro item
     private PDType1Font bold, normal, mono;
 
     // Branding per-call (reset a cada generatePdf)
@@ -131,6 +135,7 @@ public class PdfReportService {
             normal = PDType1Font.HELVETICA;
             mono   = PDType1Font.COURIER;
             pageNo = 0;
+            tituloPendente = null;
             cs     = null;
 
             openPage();
@@ -230,11 +235,15 @@ public class PdfReportService {
         cs.close();
     }
 
+    /** Garante {@code h} pontos livres na página. O título de seção pendente sai aqui, junto do conteúdo. */
     private void need(float h) throws IOException {
-        if (cy - h < 55) {
+        String titulo = tituloPendente;
+        tituloPendente = null;
+        if (cy - h - (titulo != null ? ALTURA_TITULO : 0) < 55) {
             closePage();
             openPage();
         }
+        if (titulo != null) desenhaTitulo(titulo);
     }
 
     // ── Cover header ──────────────────────────────────────────────────────────
@@ -269,20 +278,23 @@ public class PdfReportService {
     }
 
     private void summaryBox(ScanResult r) throws IOException {
-        float boxH = 82;
+        String url = s(r.getFinalUrl() != null ? r.getFinalUrl() : r.getUrl());
+        float urlW = CIW - 90;   // 90: coluna do tipo de scan e do status, à direita
+        float extra = LH * Math.max(0, lineCount(url, mono, 9, urlW) - 1);
+        float boxH = 82 + extra;
         fill(M, cy - boxH, CW, boxH, BGLIGHT);
         strokeRect(M, cy - boxH, CW, boxH, BORDER);
         fill(M, cy - boxH, 3, boxH, ACCENT);
 
-        String url = s(r.getFinalUrl() != null ? r.getFinalUrl() : r.getUrl());
         txt("TARGET", LX, cy - 12, bold, 7, MUTED);
-        wrapTxt(url, LX, cy - 24, mono, 9, TEXT, CIW / 2);
+        wrapTxt(url, LX, cy - 24, mono, 9, TEXT, urlW);
 
         // Scan type + status (right side, before cy update)
         String scanType = r.isActiveMode() ? "ACTIVE SCAN" : "PASSIVE SCAN";
         txtR(scanType, RX, cy - 14, bold, 8, MUTED);
         if (r.getHttpStatus() > 0)
             txtR("HTTP " + r.getHttpStatus(), RX, cy - 27, normal, 9, TEXT);
+        cy -= extra;   // o resto da caixa desce junto com a URL
 
         if (r.getScore() != null) {
             int score = r.getScore().getScore();
@@ -296,10 +308,10 @@ public class PdfReportService {
             float[] bgc = riskBg(risk);
             float bw = sw(risk, bold, 8) + 14;
             fill(bx, cy - 59, bw, 14, bgc);
-            txt(risk, bx + 7, cy - 51, bold, 8, rc);
+            txt(risk, bx + 7, cy - 55, bold, 8, rc);
         }
         impactInSummary(r);
-        cy -= boxH + 12;
+        cy -= boxH - extra + 12;
 
         // Severity distribution bar
         if (hasIssues(r)) severityDist(r.getScore().getIssues());
@@ -352,8 +364,8 @@ public class PdfReportService {
         txtR("IMPACT", RX, cy - 38, bold, 7, MUTED);
         float bw = sw(level, bold, 8) + 14;
         fill(RX - bw, cy - 59, bw, 14, bg);
-        txt(level, RX - bw + 7, cy - 51, bold, 8, color);
-        txtR(phrase, RX - bw - 8, cy - 51, normal, 8, TEXT);
+        txt(level, RX - bw + 7, cy - 55, bold, 8, color);
+        txtR(phrase, RX - bw - 8, cy - 55, normal, 8, TEXT);
     }
 
     private void severityDist(List<SecurityIssue> issues) throws IOException {
@@ -403,8 +415,18 @@ public class PdfReportService {
 
     // ── Section header ────────────────────────────────────────────────────────
 
-    private void secHead(String title) throws IOException {
-        need(35);
+    private static final float ALTURA_TITULO = 40f;
+
+    /**
+     * Abre uma seção. O título só é desenhado no próximo {@link #need}, que já sabe a altura do
+     * primeiro item: assim ele nunca fica sozinho no fim da página. Por isso, todo conteúdo de
+     * seção começa por um {@code need}.
+     */
+    private void secHead(String title) {
+        tituloPendente = title;
+    }
+
+    private void desenhaTitulo(String title) throws IOException {
         cy -= 10;
         fill(M,     cy - 18, CW, 18, DARK);
         fill(M,     cy - 18, 3,  18, ACCENT);
@@ -445,6 +467,17 @@ public class PdfReportService {
     }
 
 
+    /**
+     * Rótulo dentro de uma caixa colorida, na linha de base corrente.
+     *
+     * A caixa sai da linha de base do texto. Cada seção desenhava as duas partes à mão, com a
+     * caixa uma linha abaixo, e o CRITICAL branco sumia no fundo claro (BUG-45, cyberaudit-qa).
+     */
+    private void selo(String rotulo, float x, float largura, float sz, float[] fundo, float[] cor) throws IOException {
+        fill(x, cy - 3, largura, 11, fundo);
+        txt(rotulo, x + (largura - sw(rotulo, bold, sz)) / 2f, cy, bold, sz, cor);
+    }
+
     // ── Faixa de fundo de uma linha ───────────────────────────────────────────
 
     /**
@@ -467,10 +500,7 @@ public class PdfReportService {
      */
     private float faixa(int linhas) throws IOException {
         final float TOPO = 9f;   // topo da faixa -> linha de base da 1ª linha
-        // O piso mantém o selo de severidade dentro da faixa quando só há o
-        // título: ele é desenhado 12pt abaixo da linha de base e não acompanha
-        // a contagem de linhas.
-        float altura = Math.max(TOPO + LH * (linhas - 1) + 7f, 24f);
+        float altura = TOPO + LH * (linhas - 1) + 7f;
         need(altura + 8);
         float topo = cy;
         fill(M, topo - altura, CW, altura, BGLIGHT);
@@ -511,13 +541,11 @@ public class PdfReportService {
         float[] sb = sevBg(issue.getSeverity());
         float startY = cy;
 
-        fill(LX, cy - LH + 1, FBW, 11, sb);
-        txt(issue.getSeverity(), LX + (FBW - sw(issue.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+        selo(issue.getSeverity(), LX, FBW, 7, sb, sc);
 
         float titleX = TX;
         if (issue.getId() != null && issue.getId().startsWith("CVE_")) {
-            fill(titleX, cy - LH + 1, 28, 11, new float[]{0.88f, 0.93f, 0.99f});
-            txt("CVE", titleX + 5, cy - 2, bold, 7, LOW_C);
+            selo("CVE", titleX, 28, 7, new float[]{0.88f, 0.93f, 0.99f}, LOW_C);
             titleX += 34;
         }
 
@@ -571,15 +599,13 @@ public class PdfReportService {
         float fim = faixa(linhas);
 
         final float FBW_CV = 58f;
-        fill(LX, cy - LH + 1, FBW_CV, 11, sb);
-        txt(cve.getSeverity(), LX + (FBW_CV - sw(cve.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+        selo(cve.getSeverity(), LX, FBW_CV, 7, sb, sc);
 
         float cx2 = LX + FBW_CV + 8;
         txt(s(cve.getCveId()), cx2, cy, bold, 10, TEXT);
         float cx3 = cx2 + sw(s(cve.getCveId()), bold, 10) + 8;
         String cvssLabel = "CVSS " + String.format("%.1f", cve.getCvssScore());
-        fill(cx3, cy - LH + 1, sw(cvssLabel, bold, 8) + 10, 12, sb);
-        txt(cvssLabel, cx3 + 5, cy - 1, bold, 8, sc);
+        selo(cvssLabel, cx3, sw(cvssLabel, bold, 8) + 10, 8, sb, sc);
         cy -= LH;
 
         if (cve.getAffectedSoftware() != null) {
@@ -666,8 +692,7 @@ public class PdfReportService {
      * Nota, no laudo do cliente, de que parte dos cabeçalhos é servida pela
      * plataforma de loja (VTEX, Shopify, Nuvemshop…) e pode estar fora do controle
      * do lojista. Só aparece quando há cabeçalho pendente — sem pendência não há de
-     * quem "dividir a responsabilidade". Custo de layout zero no cenário de teste,
-     * que não seta managedPlatform.
+     * quem "dividir a responsabilidade".
      */
     private void platformHeaderNote(ScanResult r) throws IOException {
         String plat = r.getManagedPlatform();
@@ -679,7 +704,7 @@ public class PdfReportService {
         String note = "Served on the " + plat + " platform - some of these headers are the "
                 + "platform's responsibility and may be outside the store owner's control.";
         need(2 * LH);
-        cy = wrapTxt(note, LX, cy, normal, 8, MUTED, CIW) - 6;
+        cy = wrapTxt(note, LX, cy, normal, 8, MUTED, CIW) - LH - 2;
     }
 
     private void relatedHostsSection(ScanResult r) throws IOException {
@@ -781,8 +806,7 @@ public class PdfReportService {
                                 + kvLinhas(f.getService())
                                 + kvLinhas(f.getStatus())
                                 + kvLinhas(f.getVulnerability()));
-            fill(LX, cy - LH + 1, bw, 11, sb);
-            txt(f.getSeverity(), LX + (bw - sw(f.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(f.getSeverity(), LX, bw, 7, sb, sc);
             txt(s(f.getSubdomain()), LX + bw + 8, cy, bold, 9, TEXT);
             cy -= LH;
             kv("CNAME target",  f.getCnameTarget());
@@ -804,8 +828,7 @@ public class PdfReportService {
                                 + kvLinhas(o(cf.isSecure()))
                                 + kvLinhas(cf.getSameSite())
                                 + kvLinhas(cf.getIssues()));
-            fill(LX, cy - LH + 1, bw, 11, sb);
-            txt(cf.getRisk(), LX + (bw - sw(cf.getRisk(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(cf.getRisk(), LX, bw, 7, sb, sc);
             txt(s(cf.getName()), LX + bw + 8, cy, bold, 9, TEXT);
             cy -= LH;
             kv("HttpOnly", o(cf.isHttpOnly()), cf.isHttpOnly() ? OK : CRIT);
@@ -845,8 +868,7 @@ public class PdfReportService {
             need(LH * 2 + 8);
             float[] sc = sevColor(m.getSeverity());
             final float bw = 58f;
-            fill(LX, cy - LH + 1, bw, 11, sevBg(m.getSeverity()));
-            txt(m.getSeverity(), LX + (bw - sw(m.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(m.getSeverity(), LX, bw, 7, sevBg(m.getSeverity()), sc);
             final float methTX = LX + bw + 8;
             txt(s(m.getMethod()), methTX, cy, bold, 10, TEXT);
             txt("HTTP " + m.getStatusCode(), methTX + sw(s(m.getMethod()), bold, 10) + 8, cy, normal, 8, MUTED);
@@ -863,11 +885,10 @@ public class PdfReportService {
         if (vuln.isEmpty()) return;
         secHead("OPEN REDIRECT");
         for (OpenRedirectFinding f : vuln) {
-            need(LH * 3 + 8);
+            need(LH * (lineCount(s(f.getTestedUrl()), mono, 8, RX - (LX + 58f + 8)) + 2) + 8);
             float[] sc = sevColor(f.getSeverity());
             final float bw = 58f;
-            fill(LX, cy - LH + 1, bw, 11, sevBg(f.getSeverity()));
-            txt(f.getSeverity(), LX + (bw - sw(f.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(f.getSeverity(), LX, bw, 7, sevBg(f.getSeverity()), sc);
             float lastRedY = wrapTxt(s(f.getTestedUrl()), LX + bw + 8, cy, mono, 8, TEXT, RX - (LX + bw + 8));
             cy = lastRedY - LH + 1;
             kv("Redirected to", f.getRedirectedTo());
@@ -886,8 +907,7 @@ public class PdfReportService {
             need(LH * 2 + 8);
             float[] sc = sevColor(f.getSeverity());
             final float bw = 58f;
-            fill(LX, cy - LH + 1, bw, 11, sevBg(f.getSeverity()));
-            txt(f.getSeverity(), LX + (bw - sw(f.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(f.getSeverity(), LX, bw, 7, sevBg(f.getSeverity()), sc);
             txt(s(f.getPath()), LX + bw + 8, cy, mono, 9, TEXT);
             txtR("HTTP " + f.getStatusCode(), RX, cy, normal, 8, MUTED);
             cy -= LH + 3;
@@ -903,6 +923,7 @@ public class PdfReportService {
             String note = "Ports typical of shared hosting (cPanel) - FTP, mail and DNS are the "
                     + "hosting server's services, usually outside the site owner's control. Focus "
                     + "on the real risks, such as plaintext FTP.";
+            need(2 * LH);
             cy = wrapTxt(note, LX, cy, normal, 8, MUTED, CIW) - 6;
         }
         for (PortFinding p : r.getOpenPorts()) {
@@ -911,8 +932,7 @@ public class PdfReportService {
             float fim = faixa(1 + kvLinhas(p.getLatencyMs() + " ms")
                                 + kvLinhas(p.getImpact())
                                 + kvLinhas(p.getRecommendation()));
-            fill(LX, cy - LH + 1, bw, 11, sevBg(p.getSeverity()));
-            txt(p.getSeverity(), LX + (bw - sw(p.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(p.getSeverity(), LX, bw, 7, sevBg(p.getSeverity()), sc);
             final float portTX = LX + bw + 8;   // fixed column for port title
             txt("Port " + p.getPort(), portTX, cy, bold, 10, TEXT);
             txt(s(p.getService()), portTX + sw("Port " + p.getPort(), bold, 10) + 8, cy, normal, 9, MUTED);
@@ -968,8 +988,7 @@ public class PdfReportService {
             float fim = faixa(1 + kvLinhas(crlf.getPayload()) + kvLinhas(crlf.getEvidence() != null ? crlf.getEvidence() : "n/a"));
             final float FBW = 58f;
             final float TX  = LX + FBW + 8;
-            fill(LX, cy - LH + 1, FBW, 11, HIGH);
-            txt("HIGH", LX + (FBW - sw("HIGH", bold, 7)) / 2f, cy - 2, bold, 7, new float[]{1,1,1});
+            selo("HIGH", LX, FBW, 7, HIGH, WHITE);
             txt("param: " + s(crlf.getParameter()) + "  [" + s(crlf.getInjectionType()) + "]", TX, cy, bold, 9, TEXT);
             cy -= LH;
             kv("Payload",  crlf.getPayload());
@@ -987,8 +1006,7 @@ public class PdfReportService {
             final float TX  = LX + FBW + 8;
             float[] sc = sevColor(sm.getSeverity());
             float[] sb = sevBg(sm.getSeverity());
-            fill(LX, cy - LH + 1, FBW, 11, sb);
-            txt(sm.getSeverity(), LX + (FBW - sw(sm.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(sm.getSeverity(), LX, FBW, 7, sb, sc);
             txt("[" + s(sm.getType()) + "]", TX, cy, bold, 9, TEXT);
             cy -= LH;
             kv("URL",      sm.getUrl());
@@ -1006,8 +1024,7 @@ public class PdfReportService {
             final float TX  = LX + FBW + 8;
             float[] sc = sevColor("HIGH");
             float[] sb = sevBg("HIGH");
-            fill(LX, cy - LH + 1, FBW, 11, sb);
-            txt("HIGH", LX + (FBW - sw("HIGH", bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo("HIGH", LX, FBW, 7, sb, sc);
             txt(s(hh.getInjectedHeader()) + "  →  reflected in " + s(hh.getReflectionPoint()), TX, cy, bold, 9, TEXT);
             cy -= LH;
             kv("Injected",   hh.getInjectedValue());
@@ -1023,8 +1040,7 @@ public class PdfReportService {
             float fim = faixa(1 + kvLinhas(ssrf.getIndicator()) + kvLinhas(ssrf.getPayload()) + kvLinhas(ssrf.getEvidence() != null ? ssrf.getEvidence() : "n/a"));
             final float FBW = 58f;
             final float TX  = LX + FBW + 8;
-            fill(LX, cy - LH + 1, FBW, 11, CRIT);
-            txt("CRITICAL", LX + (FBW - sw("CRITICAL", bold, 7)) / 2f, cy - 2, bold, 7, new float[]{1,1,1});
+            selo("CRITICAL", LX, FBW, 7, CRIT, WHITE);
             txt("param: " + s(ssrf.getParameter()), TX, cy, bold, 9, TEXT);
             cy -= LH;
             kv("Indicator", ssrf.getIndicator());
@@ -1041,8 +1057,7 @@ public class PdfReportService {
             float fim = faixa(1 + kvLinhas(pt.getPayload()) + kvLinhas(pt.getEvidence() != null ? pt.getEvidence() : "n/a"));
             final float FBW = 58f;
             final float TX  = LX + FBW + 8;
-            fill(LX, cy - LH + 1, FBW, 11, CRIT);
-            txt("CRITICAL", LX + (FBW - sw("CRITICAL", bold, 7)) / 2f, cy - 2, bold, 7, new float[]{1,1,1});
+            selo("CRITICAL", LX, FBW, 7, CRIT, WHITE);
             txt("param: " + s(pt.getParameter()) + "  →  " + s(pt.getTarget()), TX, cy, bold, 9, TEXT);
             cy -= LH;
             kv("Payload",  pt.getPayload());
@@ -1063,8 +1078,7 @@ public class PdfReportService {
             float fim = faixa(linhas);
             final float FBW = 58f;
             final float TX  = LX + FBW + 8;
-            fill(LX, cy - LH + 1, FBW, 11, sb);
-            txt(jwt.getSeverity(), LX + (FBW - sw(jwt.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(jwt.getSeverity(), LX, FBW, 7, sb, sc);
             txt(s(jwt.getSource()) + "  (alg=" + s(jwt.getAlgorithm()) + ")", TX, cy, bold, 9, TEXT);
             cy -= LH;
             String expStr = !jwt.isHasExpiry() ? "MISSING" : jwt.isExpired() ? "EXPIRED" : "present";
@@ -1092,8 +1106,7 @@ public class PdfReportService {
                     + kvLinhas(gql.getEvidence()));
             final float FBW = 58f;
             final float TX  = LX + FBW + 8;
-            fill(LX, cy - LH + 1, FBW, 11, sb);
-            txt(gql.getSeverity(), LX + (FBW - sw(gql.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(gql.getSeverity(), LX, FBW, 7, sb, sc);
             txt(s(gql.getEndpoint()), TX, cy, bold, 9, TEXT);
             cy -= LH;
             kv("Introspection", o(gql.isIntrospectionEnabled()),
@@ -1116,8 +1129,7 @@ public class PdfReportService {
             float fim = faixa(1 + kvLinhas(f.getType()) + kvLinhas(f.getEvidence()) + kvLinhas(f.getDescription()));
             final float FBW = 58f;
             final float TX  = LX + FBW + 8;
-            fill(LX, cy - LH + 1, FBW, 11, sb);
-            txt(f.getSeverity(), LX + (FBW - sw(f.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(f.getSeverity(), LX, FBW, 7, sb, sc);
             txt(s(f.getPath()), TX, cy, bold, 9, TEXT);
             cy -= LH;
             kv("Type",     f.getType());
@@ -1136,8 +1148,7 @@ public class PdfReportService {
             float fim = faixa(1 + kvLinhas(ch.getOldValue())
                                 + kvLinhas(ch.getNewValue())
                                 + kvLinhas(ch.getDescription()));
-            fill(LX, cy - LH + 1, bw, 11, sevBg(ch.getSeverity()));
-            txt(ch.getSeverity(), LX + (bw - sw(ch.getSeverity(), bold, 7)) / 2f, cy - 2, bold, 7, sc);
+            selo(ch.getSeverity(), LX, bw, 7, sevBg(ch.getSeverity()), sc);
             final float chgTX = LX + bw + 8;
             txt("[" + s(ch.getChangeType()) + "]", chgTX, cy, bold, 8, sc);
             txt(s(ch.getCategory()) + "  /  " + s(ch.getField()),
@@ -1154,6 +1165,7 @@ public class PdfReportService {
     private void scoreBreakdown(ScanResult r) throws IOException {
         List<String> notes = r.getScore().getNotes();
         secHead("SCORE BREAKDOWN");
+        need(2 * LH + 10);
         cy -= 4; // extra gap below section header
         txt("Starting score: 100 / 100", LX, cy, normal, 9, MUTED);
         cy -= LH + 6;
@@ -1190,11 +1202,15 @@ public class PdfReportService {
 
     private void txt(String str, float x, float y, PDType1Font f, float sz, float[] col) throws IOException {
         if (str == null || str.isBlank()) return;
+        desenha(clip(PdfTexto.paraFonte(str, f), 110), x, y, f, sz, col);
+    }
+
+    private void desenha(String str, float x, float y, PDType1Font f, float sz, float[] col) throws IOException {
         cs.beginText();
         cs.setNonStrokingColor(new PDColor(col, PDDeviceRGB.INSTANCE));
         cs.setFont(f, sz);
         cs.newLineAtOffset(x, y);
-        cs.showText(clip(PdfTexto.paraFonte(str, f), 110));
+        cs.showText(str);
         cs.endText();
     }
 
@@ -1206,36 +1222,42 @@ public class PdfReportService {
 
     // Returns y-baseline of the last line written
     private float wrapTxt(String text, float x, float y, PDType1Font f, float sz, float[] col, float maxW) throws IOException {
-        if (text == null || text.isBlank()) return y;
-        String[] words = text.split("\\s+");
-        StringBuilder line = new StringBuilder();
-        float curY = y;
-        for (String word : words) {
-            String test = line.length() == 0 ? word : line + " " + word;
-            if (sw(test, f, sz) > maxW && line.length() > 0) {
-                txt(line.toString(), x, curY, f, sz, col);
-                curY -= LH;
-                line = new StringBuilder(word);
-            } else {
-                line = new StringBuilder(test);
-            }
-        }
-        if (line.length() > 0) txt(line.toString(), x, curY, f, sz, col);
-        return curY;
+        List<String> linhas = quebra(text, f, sz, maxW);
+        for (int i = 0; i < linhas.size(); i++)
+            desenha(PdfTexto.paraFonte(linhas.get(i), f), x, y - i * LH, f, sz, col);
+        return y - Math.max(0, linhas.size() - 1) * LH;
     }
 
     // Count how many lines text will occupy at given width
     private int lineCount(String text, PDType1Font f, float sz, float maxW) {
-        if (text == null || text.isBlank()) return 0;
-        String[] words = text.split("\\s+");
-        StringBuilder line = new StringBuilder();
-        int count = 1;
-        for (String word : words) {
-            String test = line.length() == 0 ? word : line + " " + word;
-            if (sw(test, f, sz) > maxW && line.length() > 0) { count++; line = new StringBuilder(word); }
-            else { line = new StringBuilder(test); }
+        return quebra(text, f, sz, maxW).size();
+    }
+
+    /**
+     * Divide o texto em linhas que cabem em {@code maxW}. Palavra maior que a linha (URL, token)
+     * continua na linha de baixo; acima de {@link #MAX_PALAVRA} letras, termina em "...".
+     */
+    private List<String> quebra(String text, PDType1Font f, float sz, float maxW) {
+        List<String> linhas = new ArrayList<>();
+        if (text == null || text.isBlank()) return linhas;
+        StringBuilder linha = new StringBuilder();
+        for (String word : text.strip().split("\\s+")) {
+            String palavra = clip(word, MAX_PALAVRA);
+            if (!linha.isEmpty() && sw(linha + " " + palavra, f, sz) > maxW) {
+                linhas.add(linha.toString());
+                linha.setLength(0);
+            }
+            if (!linha.isEmpty()) linha.append(' ');
+            linha.append(palavra);
+            while (linha.length() > 1 && sw(linha.toString(), f, sz) > maxW) {
+                int n = 1;
+                while (sw(linha.substring(0, n + 1), f, sz) <= maxW) n++;
+                linhas.add(linha.substring(0, n));
+                linha.delete(0, n);
+            }
         }
-        return count;
+        linhas.add(linha.toString());
+        return linhas;
     }
 
     private float sw(String str, PDType1Font f, float sz) {

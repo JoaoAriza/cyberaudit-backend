@@ -111,6 +111,7 @@ class Cenarios {
     static ScanResult comTodasAsSecoes(String sufixo) {
         String x = sufixo;
         return completo().toBuilder()
+                .managedPlatform("VTEX").sharedHostingPorts(true)
                 .headers(new LinkedHashMap<>(Map.of("content-security-policy", "default-src self" + x)))
                 .relatedHostHeaders(List.of(RelatedHostHeaders.builder().host("app.exemplo.test" + x).reachable(true)
                         .headers(Map.of("x-frame-options", "ausente" + x)).missingCount(1).build()))
