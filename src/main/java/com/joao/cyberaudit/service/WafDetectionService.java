@@ -17,7 +17,7 @@ import java.util.Map;
 public class WafDetectionService {
 
     private final HttpClient client = ScannerHttp.newClientBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)  // redirects seguidos por ScannerHttp.sendFollowingSafely (revalida cada hop)
+            .followRedirects(HttpClient.Redirect.NEVER)  // redirects seguidos por ScannerHttp.sendFollowingSameSite (revalida cada hop e não sai do site)
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
@@ -248,7 +248,7 @@ public class WafDetectionService {
                     .timeout(Duration.ofSeconds(4))
                     .header("User-Agent", ScannerHttp.USER_AGENT)
                     .build();
-            return ScannerHttp.sendFollowingSafely(client, req, HttpResponse.BodyHandlers.discarding());
+            return ScannerHttp.sendFollowingSameSite(client, req, HttpResponse.BodyHandlers.discarding());
         } catch (Exception e) {
             sondagem.falhou(e);
             return null;
@@ -267,7 +267,7 @@ public class WafDetectionService {
                     .timeout(Duration.ofSeconds(4))
                     .header("User-Agent", ScannerHttp.USER_AGENT)
                     .build();
-            HttpResponse<Void> resp = ScannerHttp.sendFollowingSafely(client, req, HttpResponse.BodyHandlers.discarding());
+            HttpResponse<Void> resp = ScannerHttp.sendFollowingSameSite(client, req, HttpResponse.BodyHandlers.discarding());
             return resp.statusCode();
         } catch (Exception e) {
             sondagem.falhou(e);

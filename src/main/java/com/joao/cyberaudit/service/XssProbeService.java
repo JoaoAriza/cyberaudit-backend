@@ -16,7 +16,7 @@ import java.util.UUID;
 public class XssProbeService {
 
     private final HttpClient client = ScannerHttp.newClientBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)  // redirects seguidos por ScannerHttp.sendFollowingSafely (revalida cada hop)
+            .followRedirects(HttpClient.Redirect.NEVER)  // redirects seguidos por ScannerHttp.sendFollowingSameSite (revalida cada hop e não sai do site)
             .connectTimeout(Duration.ofSeconds(8))
             .build();
 
@@ -53,7 +53,9 @@ public class XssProbeService {
                     .build();
 
             HttpResponse<String> resp =
-                    ScannerHttp.sendFollowingSafely(client, req, ScannerHttp.limitedString());
+                    ScannerHttp.sendFollowingSameSite(client, req, ScannerHttp.limitedString());
+            // Redirecionamento para outro site: o navegador segue, e não mostra este corpo.
+            if (resp.statusCode() / 100 == 3) return false;
             String body = resp.body() == null ? "" : resp.body();
 
             // Passo 1: marker precisa aparecer no body

@@ -129,7 +129,7 @@ public class HttpFetchService {
                     .header("Origin", origin)
                     .build();
 
-            HttpResponse<Void> resp = ScannerHttp.sendFollowingSafely(clientFollow, req, HttpResponse.BodyHandlers.discarding());
+            HttpResponse<Void> resp = ScannerHttp.sendFollowingSameSite(clientFollow, req, HttpResponse.BodyHandlers.discarding());
             Map<String, String> normalized = new LinkedHashMap<>();
             resp.headers().map().forEach((k, v) -> {
                 if (k != null && v != null && !v.isEmpty())

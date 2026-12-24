@@ -17,7 +17,7 @@ import java.util.Locale;
 public class ErrorDisclosureService {
 
     private final HttpClient client = ScannerHttp.newClientBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)  // redirects seguidos por ScannerHttp.sendFollowingSafely (revalida cada hop)
+            .followRedirects(HttpClient.Redirect.NEVER)  // redirects seguidos por ScannerHttp.sendFollowingSameSite (revalida cada hop e não sai do site)
             .connectTimeout(Duration.ofSeconds(8))
             .build();
 
@@ -43,7 +43,7 @@ public class ErrorDisclosureService {
                     .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                     .build();
 
-            HttpResponse<String> resp = ScannerHttp.sendFollowingSafely(client, req, ScannerHttp.limitedString());
+            HttpResponse<String> resp = ScannerHttp.sendFollowingSameSite(client, req, ScannerHttp.limitedString());
             // Locale.ROOT: no locale turco o "I" de SQLITE_ERROR viraria "ı" e não casaria.
             String body = resp.body() == null ? "" : resp.body().toLowerCase(Locale.ROOT);
 

@@ -43,6 +43,8 @@ public class GlobalExceptionHandler {
         return json(HttpStatus.FORBIDDEN).body(Map.of(
                 "error",     "OWNERSHIP_REQUIRED",
                 "message",   ex.getMessage(),
+                // Nem sempre é o host pedido: pode ser o de chegada de um redirecionamento.
+                "host",      ex.getHost(),
                 "timestamp", LocalDateTime.now().toString()
         ));
     }

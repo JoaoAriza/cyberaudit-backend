@@ -31,6 +31,8 @@ import java.util.concurrent.Flow;
  *       cada hop no {@link SsrfGuard}. Deixar o HttpClient seguir sozinho
  *       (Redirect.ALWAYS/NORMAL) permite que o alvo responda 302 para
  *       169.254.169.254 e transforme o scanner em proxy para a rede interna.</li>
+ *   <li>{@link #sendFollowingSameSite} — o mesmo, mas não sai do site do pedido.
+ *       É o das sondas do scan ativo.</li>
  *   <li>{@link #limitedString} — corpo com teto de bytes. BodyHandlers.ofString()
  *       lê a resposta inteira em memória: um alvo hostil respondendo alguns GB
  *       derruba o processo.</li>
@@ -98,6 +100,41 @@ public final class ScannerHttp {
     public static <T> HttpResponse<T> sendFollowingSafely(
             HttpClient client, HttpRequest request, HttpResponse.BodyHandler<T> handler)
             throws IOException, InterruptedException {
+        return segue(client, request, handler, false);
+    }
+
+    /**
+     * Como {@link #sendFollowingSafely}, mas para antes de sair do site do pedido e devolve
+     * a resposta do redirecionamento.
+     *
+     * Toda sonda do scan ativo que segue redirecionamento usa este. A posse é provada para
+     * um domínio, e o {@code Location} é escrito pelo alvo: seguir para outro site levaria a
+     * carga de ataque a quem não autorizou nada. BUG-40 do cyberaudit-qa.
+     */
+    public static <T> HttpResponse<T> sendFollowingSameSite(
+            HttpClient client, HttpRequest request, HttpResponse.BodyHandler<T> handler)
+            throws IOException, InterruptedException {
+        return segue(client, request, handler, true);
+    }
+
+    /**
+     * Os dois hosts são o mesmo site para a prova de posse? Só o mesmo nome, com ou sem
+     * {@code www}. Outro subdomínio não conta: pode ser de outra pessoa, como numa
+     * hospedagem compartilhada.
+     */
+    public static boolean mesmoSite(String hostA, String hostB) {
+        return hostA != null && hostB != null && semWww(hostA).equals(semWww(hostB));
+    }
+
+    private static String semWww(String host) {
+        String h = host.toLowerCase(Locale.ROOT);
+        if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+        return h.startsWith("www.") ? h.substring("www.".length()) : h;
+    }
+
+    private static <T> HttpResponse<T> segue(
+            HttpClient client, HttpRequest request, HttpResponse.BodyHandler<T> handler,
+            boolean soNoMesmoSite) throws IOException, InterruptedException {
 
         SsrfGuard.validate(request.uri().toString());
 
@@ -107,6 +144,7 @@ public final class ScannerHttp {
         for (int hop = 0; hop < MAX_REDIRECTS; hop++) {
             URI next = redirectTarget(response, current.uri());
             if (next == null) return response;
+            if (soNoMesmoSite && !mesmoSite(request.uri().getHost(), next.getHost())) return response;
 
             // Revalida ANTES de conectar: é aqui que o 302 → 169.254.169.254 morre.
             SsrfGuard.validate(next.toString());

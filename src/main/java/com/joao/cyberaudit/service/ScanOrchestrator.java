@@ -174,12 +174,7 @@ public class ScanOrchestrator {
 
         // Infraestrutura de quem nos hospeda nunca é alvo legítimo — o suporte do
         // Render pediu explicitamente que o scanner não sonde os sistemas deles.
-        String targetHost = extractHostSafe(inputUrl);
-        if (hostingProviderPolicy.isProviderInfrastructure(targetHost)) {
-            throw new DomainBlockedException(
-                    "Scan bloqueado: '" + targetHost + "' é infraestrutura do provedor de "
-                            + "hospedagem desta plataforma e não pode ser escaneado daqui.");
-        }
+        recusaInfraestruturaDoProvedor(extractHostSafe(inputUrl));
         // Domínio que não resolve não tem o que auditar (BUG-16). Os endpoints já
         // recusam antes da cota (ScanLimitsService); isto cobre quem chama o motor
         // direto, como o agendador.
@@ -256,6 +251,8 @@ public class ScanOrchestrator {
         // para deixar claro "de qual host são estes headers" (vs. subdomínios de API).
         String  analyzedHost         = extractHostSafe(target);
         if (analyzedHost == null) analyzedHost = host;
+        // De novo, agora com o host de chegada: os módulos rodam nele (BUG-40).
+        recusaInfraestruturaDoProvedor(analyzedHost);
         boolean inputSurfaceDetected = errorDisclosureService.hasQueryParams(target);
         List<CookieFinding> cookieIssues = cookieSecurityService.analyze(fetch.getRawSetCookies());
         // JWT analysis: passivo, usa cookies ja obtidos — sem request adicional
@@ -480,13 +477,15 @@ public class ScanOrchestrator {
                 // `role == OWNER || role == ADMIN` — e /auth/register entrega OWNER
                 // a quem se cadastrar, o que tornava a checagem opcional para todos.
                 boolean bypassOwnership = platformStaffService.isStaff(currentUser);
-                if (!bypassOwnership &&
-                        !domainProtectionService.isOwnershipVerified(host)) {
-                    throw new OwnershipNotVerifiedException(passiveResult, host,
-                            "Scan ativo não autorizado para este domínio. " +
-                                    "Apenas o proprietário verificado pode executar scans ativos. " +
-                                    "Acesse /scan/verify-token?host=" + host +
-                                    " para obter as instruções de verificação.");
+                if (!bypassOwnership) {
+                    exigePosse(host, passiveResult, "Scan ativo não autorizado para este domínio. ");
+                    // Os módulos ativos rodam no host de chegada. Conferir só o pedido deixava
+                    // quem provasse um domínio redirecioná-lo para o site de outra pessoa e
+                    // atacar o site dela daqui (BUG-40).
+                    if (!ScannerHttp.mesmoSite(host, analyzedHost)) {
+                        exigePosse(analyzedHost, passiveResult, "O endereço pedido redireciona para "
+                                + analyzedHost + ", que não tem a propriedade verificada. ");
+                    }
                 }
             }
 
@@ -819,6 +818,22 @@ public class ScanOrchestrator {
                         CHECKS_ATIVOS.stream().map(ScanCheck::moduloUi))
                 .distinct()
                 .toList();
+    }
+
+    private void recusaInfraestruturaDoProvedor(String host) {
+        if (hostingProviderPolicy.isProviderInfrastructure(host)) {
+            throw new DomainBlockedException(
+                    "Scan bloqueado: '" + host + "' é infraestrutura do provedor de "
+                            + "hospedagem desta plataforma e não pode ser escaneado daqui.");
+        }
+    }
+
+    private void exigePosse(String host, ScanResult passiveResult, String motivo) {
+        if (domainProtectionService.isOwnershipVerified(host)) return;
+        throw new OwnershipNotVerifiedException(passiveResult, host,
+                motivo + "Apenas o proprietário verificado pode executar scans ativos. "
+                        + "Acesse /scan/verify-token?host=" + host
+                        + " para obter as instruções de verificação.");
     }
 
     private String normalizeUrl(String url) {
