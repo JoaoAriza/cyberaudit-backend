@@ -11,7 +11,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.UnaryOperator;
 
 @Service
 public class OpenRedirectService {
@@ -37,57 +42,79 @@ public class OpenRedirectService {
             .build();
 
     /**
-     * Testa redirecionamento aberto nos parâmetros conhecidos.
+     * Testa redirecionamento aberto em dois lugares: na página do scan, com os parâmetros
+     * que ela já tem na URL, e na raiz do site, com os nomes conhecidos.
+     *
+     * A página entra com dois endereços porque a que tem a falha costuma redirecionar já na
+     * visita normal: {@code /ir?url=/inicio} termina em {@code /inicio}, e só o endereço
+     * pedido ainda tem o parâmetro. BUG-39 do cyberaudit-qa.
      *
      * {@code null} = não verificado: nada foi achado e algum pedido ficou sem resposta.
      * Ver {@link Sondagem}.
+     *
+     * @param paginaPedida endereço que o scan recebeu
+     * @param paginaAberta endereço de chegada, depois dos redirecionamentos
      */
-    public List<OpenRedirectFinding> scan(String targetUrl, boolean activeMode) {
+    public List<OpenRedirectFinding> scan(String paginaPedida, String paginaAberta) {
+        String base = extractBase(paginaAberta);
+        if (base == null) return List.of();
+
         Sondagem<OpenRedirectFinding> sondagem = new Sondagem<>();
+        Set<String> achados = new HashSet<>();
 
-        if (activeMode) {
-            String base = extractBase(targetUrl);
-            if (base == null) return List.of();
-
-            for (String param : REDIRECT_PARAMS) {
-                for (String payload : PAYLOADS) {
-                    String testUrl = base + "/?" + param + "=" + encode(payload);
-                    OpenRedirectFinding finding = probe(param, testUrl, sondagem);
-                    if (finding != null) {
-                        sondagem.registra(finding);
-                        break;
-                    }
-                }
-            }
-        } else if (targetUrl.contains("?")) {
-            testExistingParams(targetUrl, sondagem);
+        for (String pagina : new LinkedHashSet<>(List.of(paginaPedida, paginaAberta))) {
+            testaParametrosDaPagina(pagina, achados, sondagem);
         }
-
+        for (String param : REDIRECT_PARAMS) {
+            testa(base + "/", param, payload -> param + "=" + payload, achados, sondagem);
+        }
         return sondagem.veredito();
     }
 
-    private void testExistingParams(String url, Sondagem<OpenRedirectFinding> sondagem) {
-        try {
-            URI uri = URI.create(url);
-            String query = uri.getQuery();
-            if (query == null) return;
+    /** Troca um parâmetro da URL por vez, e mantém os outros: a página pode depender deles. */
+    private void testaParametrosDaPagina(String url, Set<String> achados,
+                                         Sondagem<OpenRedirectFinding> sondagem) {
+        String base = extractBase(url);
+        if (base == null) return;
 
-            String base = url.substring(0, url.indexOf('?'));
+        URI    uri   = URI.create(url);
+        String query = uri.getRawQuery();
+        if (query == null) return;
 
-            for (String part : query.split("&")) {
-                String[] kv  = part.split("=", 2);
-                String   key = kv[0];
+        String   pagina = base + (uri.getRawPath().isEmpty() ? "/" : uri.getRawPath());
+        String[] pares  = query.split("&");
 
-                for (String payload : PAYLOADS) {
-                    String testUrl = base + "?" + key + "=" + encode(payload);
-                    OpenRedirectFinding finding = probe(key, testUrl, sondagem);
-                    if (finding != null) {
-                        sondagem.registra(finding);
-                        break;
-                    }
-                }
+        for (int i = 0; i < pares.length; i++) {
+            String param = pares[i].split("=", 2)[0];
+            if (param.isEmpty()) continue;
+
+            int posicao = i;
+            testa(pagina, param, payload -> {
+                String[] trocados = pares.clone();
+                trocados[posicao] = param + "=" + payload;
+                return String.join("&", trocados);
+            }, achados, sondagem);
+        }
+    }
+
+    /**
+     * Manda as cargas em um parâmetro de uma página, até uma redirecionar. O que já foi
+     * achado não se repete: na raiz, o parâmetro da URL também está na lista conhecida.
+     */
+    private void testa(String pagina, String param, UnaryOperator<String> query,
+                       Set<String> achados, Sondagem<OpenRedirectFinding> sondagem) {
+        String chave = pagina + "?" + param.toLowerCase(Locale.ROOT);
+        if (achados.contains(chave)) return;
+
+        for (String payload : PAYLOADS) {
+            OpenRedirectFinding finding =
+                    probe(param, pagina + "?" + query.apply(encode(payload)), sondagem);
+            if (finding != null) {
+                sondagem.registra(finding);
+                achados.add(chave);
+                return;
             }
-        } catch (Exception ignored) {}
+        }
     }
 
     private OpenRedirectFinding probe(String param, String testUrl, Sondagem<?> sondagem) {

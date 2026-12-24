@@ -517,7 +517,7 @@ public class ScanOrchestrator {
                             () -> wafDetectionService.scan(target)), activePool).exceptionally(e -> null);
             var redirectFuture = CompletableFuture.supplyAsync(
                     progresso.acompanha(ScanCheck.OPEN_REDIRECT,
-                            () -> openRedirectService.scan(target, true)), activePool).exceptionally(e -> null);
+                            () -> openRedirectService.scan(analysisUrl, target)), activePool).exceptionally(e -> null);
             var xssFuture = inputSurfaceDetected
                     ? CompletableFuture.supplyAsync(progresso.acompanha(ScanCheck.REFLECTED_XSS,
                             () -> xssProbeService.reflectedMarkerAppears(target)), activePool).exceptionally(e -> null)

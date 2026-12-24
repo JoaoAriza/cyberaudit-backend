@@ -61,7 +61,7 @@ class SondasDoModuloSemRespostaTest {
         GRAPHQL(url -> new GraphQlIntrospectionService(CATALOGO).scan(url)),
         HOST_HEADER(url -> new HostHeaderService(CATALOGO).scan(url)),
         SENSITIVE_FILES(url -> new SensitiveFileService().scan(url)),
-        OPEN_REDIRECT(url -> new OpenRedirectService().scan(url, true)),
+        OPEN_REDIRECT(url -> new OpenRedirectService().scan(url, url)),
         CRLF(url -> new CrlfService(CATALOGO).scan(url)),
         PATH_TRAVERSAL(url -> new PathTraversalService().scan(url)),
         SSRF(url -> new SsrfService().scan(url)),

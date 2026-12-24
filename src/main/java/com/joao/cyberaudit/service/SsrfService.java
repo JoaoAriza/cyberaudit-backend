@@ -99,11 +99,14 @@ public class SsrfService {
             "connection refused", "ssh-", "ssh_"
     );
 
-    /** Regex para detectar redirecionamento para endereco interno no header Location */
+    /**
+     * Endereço interno no header Location. O grupo {@code endereco} vai do host até o fim do
+     * caminho, sem o esquema e sem a query.
+     */
     private static final Pattern INTERNAL_REDIRECT = Pattern.compile(
-            "https?://(127\\.0\\.0\\.1|localhost|::1|0\\.0\\.0\\.0|169\\.254\\.169\\.254" +
-            "|10\\.\\d+\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+" +
-            "|192\\.168\\.\\d+\\.\\d+)",
+            "https?://(?<endereco>(?:127\\.0\\.0\\.1|localhost|::1|0\\.0\\.0\\.0|169\\.254\\.169\\.254" +
+            "|10\\.\\d+\\.\\d+\\.\\d+|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+" +
+            "|192\\.168\\.\\d+\\.\\d+)[^?#&;\\s]*)",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -164,7 +167,7 @@ public class SsrfService {
 
                 // 1. Check for internal redirect
                 String location = resp.headers().firstValue("location").orElse(null);
-                if (location != null && INTERNAL_REDIRECT.matcher(location).find()) {
+                if (location != null && levaAOutroEnderecoInterno(location, payloadUrl)) {
                     return SsrfFinding.builder()
                             .parameter(paramName)
                             .payload(payloadUrl)
@@ -221,6 +224,29 @@ public class SsrfService {
             }
         }
         return null;
+    }
+
+    /**
+     * O Location traz um endereço interno que não é o que o scan enviou?
+     *
+     * Mandar o visitante para a URL recebida, ou guardá-la no {@code next} do login, devolve
+     * o endereço enviado sem ninguém ter ido buscá-lo. BUG-39 do cyberaudit-qa. O primeiro
+     * caso é open redirect, do {@link OpenRedirectService}.
+     *
+     * Conta como o mesmo endereço o que voltou igual ou só com o começo ({@code http://host/}
+     * no lugar do caminho todo), sem ligar para a barra final. Um caminho ou uma porta a mais
+     * não saiu do scan: é o servidor interno respondendo com o próprio {@code /login}, por
+     * exemplo.
+     */
+    private static boolean levaAOutroEnderecoInterno(String location, String enviado) {
+        String semEsquema = enviado.replaceFirst("^https?://", "");
+        return INTERNAL_REDIRECT.matcher(location).results()
+                .map(m -> m.group("endereco"))
+                .anyMatch(endereco -> {
+                    int fim = endereco.length();
+                    while (endereco.charAt(fim - 1) == '/') fim--;
+                    return !semEsquema.regionMatches(true, 0, endereco, 0, fim);
+                });
     }
 
     /**
