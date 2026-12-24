@@ -12,8 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 public class SsrfService {
@@ -45,6 +47,10 @@ public class SsrfService {
             new String[]{ "http://localhost/",                            "ERROR_DISCLOSURE" },
             new String[]{ "http://[::1]/",                                "ERROR_DISCLOSURE" }
     );
+
+    /** Cada carga e o padrão que a encontra na resposta. Ver {@link #semOEnderecoEnviado}. */
+    private static final Map<String, Pattern> ENDERECO_NA_RESPOSTA = PAYLOADS.stream()
+            .collect(Collectors.toMap(p -> p[0], p -> enderecoEmQualquerEscrita(p[0])));
 
     // ── Marcadores em dois níveis ────────────────────────────────────────────
     //
@@ -153,7 +159,7 @@ public class SsrfService {
                         .build();
 
                 HttpResponse<String> resp = client.send(req, ScannerHttp.limitedString());
-                String body  = resp.body() == null ? "" : resp.body();
+                String body  = semOEnderecoEnviado(resp.body() == null ? "" : resp.body(), payloadUrl);
                 String lower = body.toLowerCase(Locale.ROOT);
 
                 // 1. Check for internal redirect
@@ -215,6 +221,46 @@ public class SsrfService {
             }
         }
         return null;
+    }
+
+    /**
+     * O corpo da resposta sem o endereço que o próprio scan enviou.
+     *
+     * Os marcadores provam que o servidor foi buscar o endereço. Mas a carga do GCP leva
+     * {@code computeMetadata} no caminho, e a da AWS leva {@code meta-data}: numa página
+     * que só repete a URL (canonical, campo escondido com o {@code next}), o scan achava o
+     * texto que ele mesmo mandou e acusava SSRF CRITICAL. BUG-38 do cyberaudit-qa.
+     *
+     * Só o endereço completo sai. O caminho sozinho fica, porque a página de erro do
+     * servidor de metadados do GCP cita {@code /computeMetadata/v1/}, e isso é prova.
+     */
+    private static String semOEnderecoEnviado(String body, String endereco) {
+        return ENDERECO_NA_RESPOSTA.get(endereco).matcher(body).replaceAll(" ");
+    }
+
+    /**
+     * Padrão que casa o endereço puro ou com a pontuação escrita de outro jeito: na URL
+     * ({@code %2F}, {@code %252F}), em HTML ({@code &#x2F;}, {@code &#47;}) ou em JSON e
+     * JavaScript (barra invertida antes, {@code \\u002F}, {@code \\x2F}). A barra final é
+     * opcional: muito site a remove.
+     */
+    private static Pattern enderecoEmQualquerEscrita(String endereco) {
+        StringBuilder regex = new StringBuilder();
+        for (char c : endereco.toCharArray()) {
+            if (Character.isLetterOrDigit(c)) {
+                regex.append(c);
+                continue;
+            }
+            String hex = String.format("%02x", (int) c);
+            regex.append("(?:\\\\*").append(Pattern.quote(String.valueOf(c)))
+                 .append("|%(?:25)*").append(hex)
+                 .append("|&#x0*").append(hex).append(';')
+                 .append("|&#0*").append((int) c).append(';')
+                 .append("|\\\\+(?:u00|x)").append(hex)
+                 .append(')');
+        }
+        if (endereco.endsWith("/")) regex.append('?');
+        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE);
     }
 
     /**
